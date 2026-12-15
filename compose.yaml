@@ -115,6 +115,7 @@ services:
     volumes:
       - artifacts:/app/data/artifacts
       - ./datasources.yaml:/app/datasources.yaml:ro
+      - ./catalogs:/app/catalogs:ro
     depends_on:
       migrate:
         condition: service_completed_successfully

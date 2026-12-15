@@ -398,7 +398,11 @@ def test_service_container_has_no_docker_access(stack: ComposeStack) -> None:
 
 
 def test_demo_data_sources_are_seeded_and_available(stack: ComposeStack) -> None:
-    """Service `demo-seed` selesai sebelum service start, dan kedua data source terbuka (F39)."""
+    """Service `demo-seed` selesai sebelum service start, dan kedua data source terbuka (F39).
+
+    `datasources.yaml` merujuk katalog (F48), jadi data source hanya available jika `catalogs/`
+    ter-mount ke container dan katalognya cocok dengan skema hasil seed.
+    """
     output = stack.compose("ps", "--all", "--format", "json", "demo-seed")
     [seed] = [json.loads(line) for line in output.strip().splitlines()]
 
@@ -406,9 +410,9 @@ def test_demo_data_sources_are_seeded_and_available(stack: ComposeStack) -> None
         listing = client.list_data_sources()
 
     assert (seed["State"], seed["ExitCode"]) == ("exited", 0)
-    assert [(s.id, s.available) for s in listing.data_sources] == [
-        ("shop", True),
-        ("sensors", True),
+    assert [(s.id, s.available, s.error) for s in listing.data_sources] == [
+        ("shop", True, None),
+        ("sensors", True, None),
     ]
 
 

@@ -16,7 +16,9 @@ for name in shop sensors; do
     if ! $PSQL -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${database}'" | grep -q 1; then
         $PSQL -d postgres -c "CREATE DATABASE ${database}"
     fi
-    $PSQL -d "$database" -f "/demo/${name}.sql"
-    $PSQL -d "$database" -v role="$RO_USER" -f /demo/readonly_grants.sql
+    # One transaction per dataset: a service that starts or queries during a reseed sees the old
+    # tables and grants until the new ones are complete (F48 validates catalogs at startup).
+    $PSQL --single-transaction -d "$database" -v role="$RO_USER" \
+        -f "/demo/${name}.sql" -f /demo/readonly_grants.sql
     echo "Seeded ${database}"
 done
