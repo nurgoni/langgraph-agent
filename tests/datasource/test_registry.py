@@ -94,3 +94,23 @@ def test_statuses_can_be_limited_to_project_ids() -> None:
     assert [status.id for status in registry.statuses(["b", "unknown"])] == ["b"]
     assert registry.contains("a") and not registry.contains("c")
     assert registry.statuses()[0].error == "The data source has not been opened yet."
+
+
+async def test_missing_catalog_file_marks_the_data_source_unavailable(
+    demo_database_urls: dict[str, str], tmp_path: Path
+) -> None:
+    env = EnvReader(environ={"SHOP_URL": demo_database_urls["shop"]}, env_file=None)
+    shop = DataSourceEntry(
+        id="shop", description="Shop", url_env="SHOP_URL", catalog="catalogs/missing.yaml"
+    )
+    registry = DataSourceRegistry([shop], env, timeout_seconds=5, base_dir=tmp_path)
+
+    await registry.open()
+    try:
+        [status] = registry.statuses()
+        assert status.error == "Catalog file catalogs/missing.yaml was not found."
+        assert registry.catalog("shop") is None
+        with pytest.raises(DataSourceUnavailableError, match="missing.yaml"):
+            registry.get("shop")
+    finally:
+        await registry.close()

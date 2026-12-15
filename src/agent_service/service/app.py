@@ -201,7 +201,12 @@ def build_data_source_registry(settings: Settings) -> DataSourceRegistry:
         InvalidDataSourcesFileError: Jika file ada tetapi tidak valid.
     """
     entries = load_entries(settings.data_sources_file)
-    return DataSourceRegistry(entries, EnvReader(), settings.sql_timeout_seconds)
+    return DataSourceRegistry(
+        entries,
+        EnvReader(),
+        settings.sql_timeout_seconds,
+        base_dir=settings.data_sources_file.parent,
+    )
 
 
 def build_data_access(settings: Settings, registry: DataSourceRegistry) -> DataAccess:

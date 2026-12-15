@@ -29,7 +29,7 @@ class DataSourceEntry(BaseModel):
     id: DataSourceId
     description: str = Field(min_length=1, max_length=DESCRIPTION_MAX_LENGTH)
     url_env: str = Field(pattern=ENV_NAME_PATTERN)
-    # Path file data catalog (F48), relatif terhadap file registry. Belum dibaca di F39.
+    # Path file data catalog (F48), relatif terhadap folder file registry.
     catalog: str | None = None
 
 
@@ -115,6 +115,24 @@ class QueryRejectedError(DataSourceError):
 
 class QueryFailedError(DataSourceError):
     """Database menolak atau menghentikan query (error SQL, timeout, izin)."""
+
+    def __init__(self, message: str, sqlstate: str | None = None) -> None:
+        """Inisialisasi error.
+
+        Args:
+            message: Pesan untuk model, tanpa DSN.
+            sqlstate: Kode SQLSTATE Postgres, dipakai saat detail error harus disembunyikan.
+        """
+        super().__init__(message)
+        self.sqlstate = sqlstate
+
+
+class InvalidCatalogError(DataSourceError):
+    """File data catalog tidak bisa dibaca, atau tidak cocok dengan skema database (F48)."""
+
+
+class MetricNotFoundError(DataSourceError):
+    """Metrik yang diminta tidak ada di katalog data source (F48)."""
 
 
 class TableNotFoundError(DataSourceError):

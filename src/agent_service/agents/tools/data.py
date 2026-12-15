@@ -1,5 +1,6 @@
 """Tool eksplorasi data generik (FR-51, F39): `list_data_sources`, `search_schema`,
-`describe_table`, `profile_table`, dan `run_sql`.
+`describe_table`, `profile_table`, dan `run_sql`, ditambah `list_metrics` dan `get_metric` dari data
+catalog (FR-60, F48).
 
 Tool hanya bisa memakai data source yang aktif di project run ini
 (`configurable["project_data_source_ids"]`), dan di-bind ke model hanya pada giliran yang
@@ -9,9 +10,14 @@ atau deskripsinya (NFR-13): pengetahuan data datang dari database dan katalog (F
 Hasil `run_sql` disimpan sebagai Parquet di workspace thread (`data/<name>.parquet`), dan model
 menerima pratinjau. Kode di sandbox memuat file itu; sandbox tidak pernah memegang kredensial
 database (ADR 0007).
+
+Kolom katalog bertanda `pii` (keputusan user F48) di-mask di contoh baris `describe_table`, nilai
+`profile_table`, dan kolom hasil `run_sql` yang diturunkan darinya (`PiiGuard`). Detail error
+database untuk query yang membaca kolom `pii` disembunyikan, karena bisa memuat nilainya.
 """
 
 import asyncio
+import dataclasses
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import date, datetime
@@ -20,7 +26,18 @@ from typing import Any, Final
 from langchain_core.tools import BaseTool, ToolException, tool
 from langgraph.prebuilt import ToolRuntime
 
+from agent_service.agents.tools.data_catalog import (
+    NO_CATALOG_TEXT,
+    catalog_column,
+    column_note,
+    metric_names_hint,
+    render_metric,
+    render_metrics,
+    search_catalog,
+    table_catalog_lines,
+)
 from agent_service.core.constants import PROJECT_DATA_SOURCE_IDS_CONFIG_KEY
+from agent_service.datasource.catalog import DataCatalog
 from agent_service.datasource.guard import QueryGuard
 from agent_service.datasource.inspector import (
     Relation,
@@ -32,9 +49,11 @@ from agent_service.datasource.model import (
     DataSourceError,
     DataSourceNotFoundError,
     DataSourceStatus,
+    QueryFailedError,
     QueryResult,
 )
-from agent_service.datasource.profiler import TableProfile, TableProfiler
+from agent_service.datasource.pii import PiiCheck, PiiGuard, mask_columns, masked_by_name
+from agent_service.datasource.profiler import ColumnProfile, TableProfile, TableProfiler
 from agent_service.datasource.registry import DataSourceRegistry
 from agent_service.datasource.results import to_parquet
 from agent_service.datasource.source import SqlDataSource
@@ -47,6 +66,8 @@ SEARCH_SCHEMA_TOOL_NAME: Final = "search_schema"
 DESCRIBE_TABLE_TOOL_NAME: Final = "describe_table"
 PROFILE_TABLE_TOOL_NAME: Final = "profile_table"
 RUN_SQL_TOOL_NAME: Final = "run_sql"
+LIST_METRICS_TOOL_NAME: Final = "list_metrics"
+GET_METRIC_TOOL_NAME: Final = "get_metric"
 
 RESULTS_FOLDER: Final = "data"
 RESULT_EXTENSION: Final = ".parquet"
@@ -68,6 +89,15 @@ SAMPLED_NOTE_TEMPLATE: Final = (
     "Profiled a random sample of about {percent:.2f}% of the table ({rows} rows), so counts are "
     "estimates and rare values (outliers, single bad rows) may be missing. Use run_sql for exact "
     "checks."
+)
+HIDDEN_VALUES_TEXT: Final = "values hidden (personal data)"
+MASKED_COLUMNS_TEMPLATE: Final = "Masked columns (derived from personal data): {columns}"
+UNCHECKED_COLUMNS_TEXT: Final = (
+    "The query could not be checked for personal data columns. Select columns explicitly."
+)
+REDACTED_ERROR_TEMPLATE: Final = (
+    "Database error (SQLSTATE {sqlstate}). Details are hidden because the query reads columns "
+    "marked as personal data."
 )
 
 
@@ -151,13 +181,28 @@ class DataAccess:
             raise DataSourceNotFoundError(requested.strip())
         return self._registry.get(requested.strip())
 
+    def catalog(self, source: SqlDataSource) -> DataCatalog | None:
+        """Katalog `source`, atau `None` jika data source tidak punya katalog."""
+        return self._registry.catalog(source.id)
+
+    def pii_guard(self, source: SqlDataSource) -> PiiGuard | None:
+        """Guard PII `source`, atau `None` jika katalognya tidak menandai kolom `pii`."""
+        catalog = self.catalog(source)
+        if catalog is None or not catalog.pii_columns:
+            return None
+        return PiiGuard(catalog.snapshot, catalog.pii_columns)
+
+    def metric_hint(self, data_source_id: str) -> str | None:
+        """Nama metrik katalog untuk `list_data_sources`."""
+        return metric_names_hint(self._registry.catalog(data_source_id))
+
     def profiler(self, source: SqlDataSource) -> TableProfiler:
         """Profiler untuk `source` dengan batas profil exact dari `Settings`."""
         return TableProfiler(source, SchemaInspector(source), self._profile_exact_max_rows)
 
 
 def create_data_tools(access: DataAccess) -> list[BaseTool]:
-    """Buat lima tool data yang memakai `access`.
+    """Buat tujuh tool data yang memakai `access`.
 
     Function, bukan class: factory `@tool` (AGENTS.md § Class vs Function).
     """
@@ -169,7 +214,45 @@ def create_data_tools(access: DataAccess) -> list[BaseTool]:
         Call this first when a question needs data. Then use search_schema or describe_table to
         find the right tables before writing SQL.
         """
-        return render_sources(access.statuses(runtime.config))
+        statuses = access.statuses(runtime.config)
+        hints = {status.id: access.metric_hint(status.id) for status in statuses}
+        return render_sources(statuses, hints)
+
+    @tool(LIST_METRICS_TOOL_NAME)
+    async def list_metrics(runtime: ToolRuntime[HarnessContext], data_source: str = "") -> str:
+        """List the curated metrics, dimensions, and data notes of a data source.
+
+        When a question asks for one of these numbers, use its definition from get_metric instead
+        of inventing your own.
+
+        Args:
+            data_source: Data source id from list_data_sources. Optional if there is only one.
+        """
+
+        async def metrics() -> str:
+            return render_metrics(access.catalog(access.source(runtime.config, data_source)))
+
+        return await _for_model(metrics)
+
+    @tool(GET_METRIC_TOOL_NAME)
+    async def get_metric(
+        name: str, runtime: ToolRuntime[HarnessContext], data_source: str = ""
+    ) -> str:
+        """Show how a metric is defined: SQL expression, base table, required filters, time
+        column, joins, and dimensions. Write your SQL from this definition.
+
+        Args:
+            name: Metric name from list_metrics.
+            data_source: Data source id from list_data_sources. Optional if there is only one.
+        """
+
+        async def metric() -> str:
+            catalog = access.catalog(access.source(runtime.config, data_source))
+            if catalog is None:
+                raise DataSourceError(NO_CATALOG_TEXT)
+            return render_metric(catalog, catalog.metric(name))
+
+        return await _for_model(metric)
 
     @tool(SEARCH_SCHEMA_TOOL_NAME)
     async def search_schema(
@@ -184,7 +267,10 @@ def create_data_tools(access: DataAccess) -> list[BaseTool]:
 
         async def search() -> str:
             source = access.source(runtime.config, data_source)
-            return render_matches(keyword, await SchemaInspector(source).search(keyword))
+            matches = await SchemaInspector(source).search(keyword)
+            catalog = access.catalog(source)
+            catalog_lines = [] if catalog is None else search_catalog(catalog, keyword)
+            return render_matches(keyword, matches, catalog_lines)
 
         return await _for_model(search)
 
@@ -201,7 +287,8 @@ def create_data_tools(access: DataAccess) -> list[BaseTool]:
 
         async def describe() -> str:
             source = access.source(runtime.config, data_source)
-            return render_description(await SchemaInspector(source).describe(table))
+            description = await SchemaInspector(source).describe(table)
+            return render_description(description, access.catalog(source))
 
         return await _for_model(describe)
 
@@ -223,7 +310,10 @@ def create_data_tools(access: DataAccess) -> list[BaseTool]:
 
         async def profile() -> str:
             source = access.source(runtime.config, data_source)
-            return render_profile(await access.profiler(source).profile(table, columns))
+            profile = await access.profiler(source).profile(table, columns)
+            catalog = access.catalog(source)
+            hidden = frozenset() if catalog is None else catalog.pii_columns_of(profile.table)
+            return render_profile(hide_values(profile, hidden), hidden)
 
         return await _for_model(profile)
 
@@ -247,20 +337,70 @@ def create_data_tools(access: DataAccess) -> list[BaseTool]:
             scope = workspace_scope(runtime)
             source = access.source(runtime.config, data_source)
             guarded = access.guard.check(sql)
-            result = await source.fetch(guarded.sql)
+            pii_guard = access.pii_guard(source)
+            check = None if pii_guard is None else pii_guard.inspect(sql)
+            result = await _fetch(source, guarded.sql, check)
             truncated = len(result.rows) > guarded.max_rows
             kept = QueryResult(result.columns, result.types, result.rows[: guarded.max_rows])
+            masked = _masked_outputs(check, len(kept.columns))
+            kept = mask_columns(kept, masked)
             path = result_path(name)
             content = await asyncio.to_thread(to_parquet, kept)
             try:
                 await scope.context.workspace.write(scope.thread_id, path, content)
             except WorkspaceFileTooLargeError as error:
                 raise ToolException(f"{error}. Select fewer rows or columns.") from error
-            return render_query_result(kept, path, truncated, guarded.max_rows)
+            hidden = [column for column, hide in zip(kept.columns, masked, strict=True) if hide]
+            return render_query_result(kept, path, truncated, guarded.max_rows, hidden)
 
         return await _for_model(query)
 
-    return [list_data_sources, search_schema, describe_table, profile_table, run_sql]
+    return [
+        list_data_sources,
+        list_metrics,
+        get_metric,
+        search_schema,
+        describe_table,
+        profile_table,
+        run_sql,
+    ]
+
+
+async def _fetch(source: SqlDataSource, sql: str, check: PiiCheck | None) -> QueryResult:
+    """Jalankan query. Detail error disembunyikan jika query membaca kolom `pii`."""
+    try:
+        return await source.fetch(sql)
+    except QueryFailedError as error:
+        if check is None or not check.reads_pii or error.sqlstate is None:
+            raise
+        raise QueryFailedError(REDACTED_ERROR_TEMPLATE.format(sqlstate=error.sqlstate)) from error
+
+
+def _masked_outputs(check: PiiCheck | None, width: int) -> list[bool]:
+    """Penanda mask per kolom hasil.
+
+    Raises:
+        DataSourceError: Jumlah kolom hasil berbeda dari hasil analisa (analisa meleset).
+    """
+    if check is None:
+        return [False] * width
+    if len(check.masked_outputs) != width:
+        raise DataSourceError(UNCHECKED_COLUMNS_TEXT)
+    return list(check.masked_outputs)
+
+
+def hide_values(profile: TableProfile, hidden: frozenset[str]) -> TableProfile:
+    """Hapus nilai (min, max, nilai teratas) kolom `pii` dari profil. Null dan distinct tetap."""
+    if not hidden:
+        return profile
+    columns: list[ColumnProfile] = []
+    for column_profile in profile.columns:
+        if column_profile.column.name.lower() in hidden:
+            column_profile = dataclasses.replace(
+                column_profile, minimum=None, maximum=None, top_values=()
+            )
+        columns.append(column_profile)
+    return dataclasses.replace(profile, columns=columns)
 
 
 async def _for_model(action: Callable[[], Awaitable[str]]) -> str:
@@ -297,12 +437,16 @@ class DataToolkit:
         return self.tools if self._access.has_data_sources(config) else []
 
 
-def render_sources(statuses: Sequence[DataSourceStatus]) -> str:
-    """Daftar data source project untuk model.
+def render_sources(
+    statuses: Sequence[DataSourceStatus], hints: Mapping[str, str | None] | None = None
+) -> str:
+    """Daftar data source project untuk model, dengan petunjuk metrik katalog jika ada.
 
     >>> print(render_sources([DataSourceStatus("a", "Sales data", True),
-    ...                       DataSourceStatus("b", "Logs", False, "Cannot connect.")]))
+    ...                       DataSourceStatus("b", "Logs", False, "Cannot connect.")],
+    ...                      {"a": "Metrics: total"}))
     - a: Sales data
+      Metrics: total
     - b (unavailable: Cannot connect.): Logs
     """
     if not statuses:
@@ -311,47 +455,69 @@ def render_sources(statuses: Sequence[DataSourceStatus]) -> str:
     for status in statuses:
         state = "" if status.available else f" (unavailable: {status.error})"
         lines.append(f"- {status.id}{state}: {status.description}")
+        hint = (hints or {}).get(status.id)
+        if hint:
+            lines.append(f"  {hint}")
     return "\n".join(lines)
 
 
-def render_matches(keyword: str, matches: Sequence[SchemaMatch]) -> str:
-    """Hasil `search_schema`: satu baris per tabel atau kolom.
+def render_matches(
+    keyword: str, matches: Sequence[SchemaMatch], catalog_lines: Sequence[str] = ()
+) -> str:
+    """Hasil `search_schema`: satu baris per tabel atau kolom, lalu kecocokan di katalog.
 
-    >>> print(render_matches("price", [SchemaMatch("public.items", "unit_price", "Per unit.")]))
+    >>> print(render_matches("price", [SchemaMatch("public.items", "unit_price", "Per unit.")],
+    ...                      ["- metric sales: Money in."]))
     - public.items.unit_price: Per unit.
+    Catalog:
+    - metric sales: Money in.
     """
-    if not matches:
+    if not matches and not catalog_lines:
         return NO_MATCHES_TEMPLATE.format(keyword=keyword)
     lines: list[str] = []
     for match in matches:
         target = match.table if match.column is None else f"{match.table}.{match.column}"
         lines.append(f"- {target}" + (f": {match.comment}" if match.comment else ""))
+    if catalog_lines:
+        lines.append("Catalog:")
+        lines.extend(catalog_lines)
     return "\n".join(lines)
 
 
-def render_description(description: TableDescription) -> str:
-    """Hasil `describe_table`: ringkasan tabel, kolom, relasi, lalu contoh baris."""
+def render_description(description: TableDescription, catalog: DataCatalog | None = None) -> str:
+    """Hasil `describe_table`: ringkasan tabel, kolom, relasi, catatan katalog, contoh baris.
+
+    Deskripsi katalog menggantikan komentar database jika ada, dan contoh baris kolom `pii`
+    di-mask.
+    """
     table = description.table
+    qualified = table.ref.qualified
+    entry = None if catalog is None else catalog.table(qualified)
     rows = "unknown" if table.estimated_rows is None else f"about {table.estimated_rows}"
-    lines = [f"Table {table.ref.qualified} ({rows} rows)"]
-    if table.comment:
-        lines.append(table.comment)
+    lines = [f"Table {qualified} ({rows} rows)"]
+    summary = entry.description if entry and entry.description else table.comment
+    if summary:
+        lines.append(summary)
     lines.append("\nColumns:")
     for column in description.columns:
         nullable = "" if column.nullable else ", not null"
-        comment = f": {column.comment}" if column.comment else ""
-        lines.append(f"- {column.name} ({column.type}{nullable}){comment}")
+        note = column_note(catalog_column(entry, column.name), column.comment)
+        lines.append(f"- {column.name} ({column.type}{nullable}){note}")
     if description.relations:
         lines.append("\nKeys and joins:")
         for relation in description.relations:
             lines.append(f"- {_render_relation(relation)}")
+    if catalog is not None:
+        lines.extend(table_catalog_lines(catalog, qualified))
+    hidden = frozenset() if catalog is None else catalog.pii_columns_of(qualified)
+    sample = mask_columns(description.sample, masked_by_name(description.sample, hidden))
     lines.append("\nSample rows:")
-    lines.append(render_rows(description.sample, PREVIEW_ROWS))
+    lines.append(render_rows(sample, PREVIEW_ROWS))
     return "\n".join(lines)
 
 
-def render_profile(profile: TableProfile) -> str:
-    """Hasil `profile_table`: satu blok per kolom."""
+def render_profile(profile: TableProfile, hidden: frozenset[str] = frozenset()) -> str:
+    """Hasil `profile_table`: satu baris per kolom. Kolom di `hidden` ditandai tanpa nilai."""
     lines = [f"Profile of {profile.table}: {profile.rows_profiled} rows"]
     if profile.sampled and profile.sample_percent is not None:
         lines.append(
@@ -368,13 +534,21 @@ def render_profile(profile: TableProfile) -> str:
         if column_profile.top_values:
             top = ", ".join(f"{format_value(v)} ({n})" for v, n in column_profile.top_values)
             parts.append(f"most common: {top}")
+        if column.name.lower() in hidden:
+            parts.append(HIDDEN_VALUES_TEXT)
         lines.append(f"- {column.name} ({column.type}): " + "; ".join(parts))
     if profile.skipped_columns:
         lines.append(f"Not profiled (too many columns): {', '.join(profile.skipped_columns)}")
     return "\n".join(lines)
 
 
-def render_query_result(result: QueryResult, path: str, truncated: bool, max_rows: int) -> str:
+def render_query_result(
+    result: QueryResult,
+    path: str,
+    truncated: bool,
+    max_rows: int,
+    masked_columns: Sequence[str] = (),
+) -> str:
     """Hasil `run_sql`: path file, jumlah baris, tipe kolom, dan pratinjau.
 
     >>> print(render_query_result(QueryResult(["n"], ["int8"], [(3,)]), "data/q.parquet",
@@ -393,6 +567,8 @@ def render_query_result(result: QueryResult, path: str, truncated: bool, max_row
     pairs = zip(result.columns, result.types, strict=True)
     typed = ", ".join(f"{name} ({kind})" for name, kind in pairs)
     lines.append(f"Columns: {typed}")
+    if masked_columns:
+        lines.append(MASKED_COLUMNS_TEMPLATE.format(columns=", ".join(masked_columns)))
     lines.append(render_rows(result, PREVIEW_ROWS))
     return "\n".join(lines)
 

@@ -361,7 +361,7 @@ M8 (Analytics Core) tidak menambah tabel di database service:
 | Data | Fitur | Lokasi |
 |---|---|---|
 | Channel state `plan` (rencana agent) | F50 | `checkpoint_blobs`, seperti `summary` |
-| Registry data source dan data catalog | F39, F48 | File YAML (`DATA_SOURCES_FILE`, `catalogs/`), bukan tabel |
+| Registry data source dan data catalog | F39, F48 | File YAML (`DATA_SOURCES_FILE`, `catalogs/<id>.yaml`), bukan tabel. Katalog divalidasi terhadap skema database data source saat start dan disimpan di memori registry |
 | Hasil `run_sql` | F39 | `workspace_files` (`data/<nama>.parquet`) |
 | Kernel per thread | F49 | Memori `sandbox-runner`, tidak dipersist. Dihentikan saat thread dihapus |
 | Dataset demo | F39 | Database `demo_shop` dan `demo_sensors` di server Postgres yang sama, di-seed `demo-seed` dari `docker/demo/*.sql`, dibaca user `analyst_ro` (hanya `SELECT`). Bukan bagian skema service, tanpa migrasi Alembic |

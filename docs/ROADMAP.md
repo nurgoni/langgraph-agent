@@ -62,7 +62,7 @@ Status: `todo` → `in-progress` → `done`. Perbarui kolom ini di PR yang menye
 | F45 | Knowledge UI | M10 | todo |
 | F46 | OpenAI-compatible endpoint | M11 | todo |
 | F47 | Step budget & retry guard | M8 | done |
-| F48 | Data catalog | M8 | todo |
+| F48 | Data catalog | M8 | done |
 | F49 | Kernel per thread | M8 | todo |
 | F50 | Plan & verify | M8 | todo |
 
@@ -1974,13 +1974,20 @@ Urutan: F47 → F39 → F48 → F49 → F50 → F40.
 
 - **Branch:** `feature/F48-data-catalog`
 - **FR:** FR-60, [ADR 0006](adr/0006-data-catalog-semantic-layer.md)
-- **File:** `datasource/catalog.py` (`DataCatalog`, model Pydantic, loader, validator),
-  `catalogs/<data_source_id>.yaml` (dua dataset demo), `agents/tools/data.py` (`list_metrics`,
-  `get_metric`, catatan katalog di `describe_table`), `tests/`
-- **Langkah 1 (klarifikasi):**
-  - Schema katalog final. Rekomendasi: deskripsi tabel dan kolom, metrik (`name`, `description`,
-    `expression`, `grain`, `time_column`, `filters`, `unit`), dimensi, join, dan catatan kualitas.
-  - Apakah daftar data source dan metrik ringkas masuk system prompt, atau hanya lewat tool.
+- **File:** `datasource/catalog.py` (`DataCatalog`, model Pydantic, loader, `CatalogValidator`),
+  `datasource/pii.py` (`PiiGuard`), `SchemaInspector.snapshot`, `catalogs/<data_source_id>.yaml`
+  (dua dataset demo), `agents/tools/data.py` (`list_metrics`, `get_metric`, catatan katalog di
+  `describe_table`), `agents/tools/data_catalog.py` (tampilan katalog), `tests/`
+- **Langkah 1 (keputusan user, 2026-11-27):**
+  - **Schema katalog:** set lengkap yang direkomendasikan. Deskripsi tabel dan kolom, penanda kolom
+    `pii`, catatan kualitas (per tabel dan per data source), metrik (`name`, `description`,
+    `expression`, `table`, `filters`, `time_column`, `grain`, `unit`), dimensi, dan join. Tanpa
+    sinonim/glosarium.
+  - **Hanya lewat tool**, tanpa bagian system prompt. `list_data_sources` menyebut nama metrik, dan
+    `describe_table` menambah catatan katalog.
+  - **PII (PRD §11 no. 6):** kolom hasil yang **diturunkan** dari kolom `pii` di-mask (pratinjau dan
+    Parquet), dilacak lewat lineage sqlglot (alias, CTE, `SELECT *`). `count(...)` serta
+    `WHERE`/`JOIN` pada kolom `pii` tetap boleh.
 - **Catatan desain:**
   - Divalidasi saat startup terhadap skema database: tabel dan kolom harus ada, ekspresi metrik
     harus bisa diparse `sqlglot`, dan join harus merujuk kolom yang ada. Katalog yang tidak valid
@@ -1993,10 +2000,52 @@ Urutan: F47 → F39 → F48 → F49 → F50 → F40.
   2. `feat(agents): expose metrics and catalog notes to the model`
   3. `feat(datasource): add catalogs for the demo datasets`
   4. `docs: record F48 catalog decisions`
+- **Penyesuaian saat implementasi:**
+  - **Rencana commit:** katalog dataset demo pindah ke commit 1 (test validasi memakai katalog repo
+    terhadap database demo). Masking PII menjadi commit tersendiri (`datasource/pii.py`), tool
+    katalog serta masking di tool menjadi commit 3, dan mount `catalogs/` di compose plus seed
+    transaksional menjadi commit `build(docker)` sebelum dokumentasi.
+  - **Snapshot skema:** `SchemaInspector.snapshot()` membaca semua kolom tabel yang boleh dibaca dalam
+    satu query saat data source dibuka. Snapshot dipakai validasi katalog dan `qualify` sqlglot.
+    Skema yang berubah setelah start baru terbaca setelah restart.
+  - **Path katalog** relatif terhadap folder file registry (`DataSourceRegistry(base_dir=...)`), dan
+    pesan error memakai path relatif itu, bukan path server. Compose me-mount `catalogs/`.
+  - **Validasi mengumpulkan semua masalah** (lima pertama ditampilkan, sisanya dihitung). Ekspresi
+    metrik dan filter harus berupa ekspresi, bukan query. Kolom tanpa nama tabel dicari di tabel
+    dasar metrik. Error field Pydantic ditampilkan dengan lokasinya (`metrics.0.table: Field
+    required`).
+  - **PII lebih ketat dari rencana** karena celah yang ditemukan saat desain: query yang alurnya tidak
+    bisa dipastikan ditolak (rujukan seluruh baris `row_to_json(t)`, `pg_stats`,
+    `information_schema`, `*` yang tidak bisa di-expand), hanya di data source yang punya kolom
+    `pii`. `IS [NOT] NULL` juga tidak di-mask (setara `count`). Pesan error database untuk query yang
+    membaca kolom `pii` diganti SQLSTATE saja, karena error cast memuat nilainya
+    (`invalid input syntax for type integer: "..."`). `QueryFailedError` kini membawa `sqlstate`.
+  - **Profil kolom `pii`:** null dan distinct tetap, min/max dan nilai teratas dihapus.
+  - **Isi katalog demo tidak menyebut pola tertanam** (duplikat, minggu kosong, outlier), supaya eval
+    F40 tetap menguji penemuan. Catatan hanya berisi definisi (net revenue, satuan, UTC). Metrik toko
+    memisahkan `order_count` (termasuk cancelled) dan `completed_order_count`, menjawab ambiguitas
+    smoke test F39.
+  - **Fixture `demo_database_urls`** kini memakai `connect_timeout`: saat Docker mati, test langsung
+    gagal dengan petunjuk, bukan menggantung.
+  - **Seed demo dalam satu transaksi per dataset** (`docker/demo/seed.sh`, `psql
+    --single-transaction`, termasuk grant). E2E pertama gagal: `compose up -d --wait agent-service`
+    di test restart menjalankan ulang `demo-seed`, yang men-`DROP` tabel lalu memberi grant belakangan.
+    Service yang start di jeda itu melihat snapshot tanpa tabel `shop`, jadi katalognya dianggap tidak
+    valid (di F39 jeda ini tidak terlihat karena belum ada validasi). Dengan satu transaksi, pembaca
+    melihat versi lama yang utuh sampai commit. Test e2e kini menampilkan alasan unavailable.
+  - **Smoke test `qwen3.5:9b`** (empat pertanyaan, nol error tool): gross revenue per channel
+    Oktober 2026 (29,2 s) dan energi per site September 2026 (15,3 s) tepat sampai desimal lewat
+    `list_metrics → get_metric → run_sql`. Jumlah order Oktober 2026 = 876 (14,3 s), sesuai
+    `order_count` yang termasuk cancelled; di F39 model memakai 823 (completed saja). Permintaan
+    email pelanggan dijawab dengan penjelasan bahwa kolomnya data pribadi (16,8 s), dan riwayat
+    thread tidak memuat email.
 - **Acceptance criteria:**
-  - [ ] Katalog yang merujuk kolom yang tidak ada membuat data source unavailable, dan service tetap
-        start.
-  - [ ] `FakeModel` memanggil `get_metric` dan menerima definisinya.
+  - [x] Katalog yang merujuk kolom yang tidak ada membuat data source unavailable, dan service tetap
+        start: `tests/service/routes/test_datasources.py::test_invalid_catalog_makes_only_that_data_source_unavailable`
+        (lifespan asli, `GET /datasources`), plus `test_catalog.py` (12 jenis rujukan salah) dan
+        `test_registry.py::test_missing_catalog_file_marks_the_data_source_unavailable`.
+  - [x] `FakeModel` memanggil `get_metric` dan menerima definisinya:
+        `tests/agents/tools/test_data_catalog.py::test_fake_model_calls_get_metric_and_receives_its_definition`.
 - **Squash title:** `feat(datasource): add data catalog as semantic layer (F48)`
 
 ### F49: Kernel per thread

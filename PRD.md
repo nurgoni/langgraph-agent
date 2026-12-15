@@ -307,7 +307,9 @@ domain-agnostic: tidak ada nama domain di tool, prompt agent, atau skill.
   deskripsi tabel dan kolom, metrik (ekspresi, grain, kolom waktu, filter, unit), dimensi, join, dan
   catatan kualitas data. Katalog divalidasi terhadap skema database saat startup. Katalog yang tidak
   valid membuat data source itu unavailable, tanpa menggagalkan service. Tool `list_metrics` dan
-  `get_metric`. Katalog bersifat opsional.
+  `get_metric`. Katalog bersifat opsional, dan hanya dibaca lewat tool (tanpa system prompt). Kolom
+  bertanda `pii` di-mask di output tool, termasuk kolom hasil `run_sql` yang diturunkan darinya;
+  `count` dan `IS NULL` tetap boleh, dan query yang alurnya tidak bisa diperiksa ditolak.
 - **FR-61** Kernel Python per thread untuk `run_python`: variabel dan import bertahan antar
   pemanggilan di thread yang sama. Isolasinya sama dengan FR-49 (tanpa jaringan, rootfs read-only,
   non-root, batas resource, timeout per eksekusi). Kernel dihentikan setelah idle

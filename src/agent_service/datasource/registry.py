@@ -4,6 +4,10 @@ Pola `AgentRegistry`: registry dibuat di `create_app` dari file (tanpa koneksi),
 lifespan. Data source yang env DSN-nya kosong atau gagal konek ditandai unavailable dengan alasan
 yang jelas, dan service tetap start. File registry yang tidak ada berarti tanpa data source; file
 yang rusak menggagalkan startup, karena itu kesalahan konfigurasi.
+
+Data catalog (F48) opsional per entri (`catalog`, path relatif terhadap folder file registry).
+Katalog dibaca dan divalidasi terhadap skema database setelah koneksi terbuka. Katalog yang tidak
+valid membuat data source itu unavailable dengan pesan yang jelas, tanpa menggagalkan service.
 """
 
 import asyncio
@@ -16,12 +20,15 @@ import yaml
 from pydantic import ValidationError
 
 from agent_service.core.env import EnvReader
+from agent_service.datasource.catalog import DataCatalog, load_catalog_file
+from agent_service.datasource.inspector import SchemaInspector
 from agent_service.datasource.model import (
     DataSourceEntry,
     DataSourceFile,
     DataSourceNotFoundError,
     DataSourceStatus,
     DataSourceUnavailableError,
+    InvalidCatalogError,
     QueryFailedError,
 )
 from agent_service.datasource.source import SqlDataSource
@@ -66,6 +73,7 @@ class DataSourceRegistry:
         entries: Sequence[DataSourceEntry],
         env: EnvReader,
         timeout_seconds: int,
+        base_dir: Path | None = None,
     ) -> None:
         """Inisialisasi registry tanpa membuka koneksi.
 
@@ -73,11 +81,14 @@ class DataSourceRegistry:
             entries: Entri dari `load_entries`, urut sesuai file.
             env: Pembaca env untuk DSN (`url_env`).
             timeout_seconds: `statement_timeout` setiap query (`SQL_TIMEOUT_SECONDS`).
+            base_dir: Folder file registry, dasar path `catalog`. Default: folder kerja.
         """
         self._entries = list(entries)
         self._env = env
         self._timeout_seconds = timeout_seconds
+        self._base_dir = Path() if base_dir is None else base_dir
         self._sources: dict[str, SqlDataSource] = {}
+        self._catalogs: dict[str, DataCatalog] = {}
         self._errors: dict[str, str] = {entry.id: NOT_OPENED_TEXT for entry in self._entries}
 
     @property
@@ -97,6 +108,7 @@ class DataSourceRegistry:
         """Tutup semua pool yang terbuka."""
         sources = list(self._sources.values())
         self._sources.clear()
+        self._catalogs.clear()
         await asyncio.gather(*(source.close() for source in sources))
 
     def statuses(self, ids: Iterable[str] | None = None) -> list[DataSourceStatus]:
@@ -127,6 +139,10 @@ class DataSourceRegistry:
             )
         return source
 
+    def catalog(self, data_source_id: str) -> DataCatalog | None:
+        """Katalog data source yang terbuka, atau `None` jika data source tidak punya katalog."""
+        return self._catalogs.get(data_source_id)
+
     async def _open_one(self, entry: DataSourceEntry) -> None:
         """Buka satu data source, atau catat alasan kegagalannya."""
         database_url = self._env.get(entry.url_env)
@@ -141,9 +157,33 @@ class DataSourceRegistry:
             await source.close()
             self._mark_unavailable(entry.id, CONNECT_FAILED_TEXT)
             return
+        try:
+            catalog = await self._load_catalog(entry, source)
+        except (InvalidCatalogError, QueryFailedError) as error:
+            await source.close()
+            self._mark_unavailable(entry.id, str(error))
+            return
+        if catalog is not None:
+            self._catalogs[entry.id] = catalog
         self._sources[entry.id] = source
         self._errors.pop(entry.id, None)
         logger.info("Data source %s is available", entry.id)
+
+    async def _load_catalog(
+        self, entry: DataSourceEntry, source: SqlDataSource
+    ) -> DataCatalog | None:
+        """Baca katalog entri dan validasi terhadap skema database, jika entri punya katalog.
+
+        Raises:
+            InvalidCatalogError: File tidak ada, rusak, atau tidak cocok dengan skema.
+            QueryFailedError: Skema database tidak bisa dibaca.
+        """
+        if entry.catalog is None:
+            return None
+        path = self._base_dir / entry.catalog
+        catalog_file = await asyncio.to_thread(load_catalog_file, path, entry.catalog)
+        snapshot = await SchemaInspector(source).snapshot()
+        return DataCatalog.build(catalog_file, snapshot, entry.catalog)
 
     def _mark_unavailable(self, data_source_id: str, reason: str) -> None:
         """Catat alasan data source tidak bisa dipakai."""

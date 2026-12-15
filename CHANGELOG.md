@@ -15,10 +15,18 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
 3. Docker Compose: `docker compose up -d --build`. Service baru `demo-seed` membuat database
    `demo_shop` dan `demo_sensors` serta user read-only `analyst_ro` di service `postgres`.
    Untuk API di host: `docker compose up demo-seed`, lalu isi `DEMO_SHOP_DATABASE_URL` dan
-   `DEMO_SENSORS_DATABASE_URL` di `.env`.
+   `DEMO_SENSORS_DATABASE_URL` di `.env`. Compose me-mount `catalogs/` (F48) ke agent-service.
 
 ### Added
 
+- Data catalog sebagai semantic layer (F48, FR-60). File YAML opsional per data source
+  (`catalog` di `datasources.yaml`, contoh di `catalogs/`) berisi deskripsi tabel dan kolom,
+  metrik, dimensi, join, catatan kualitas, dan penanda kolom `pii`. Katalog divalidasi terhadap
+  skema database saat start; katalog yang tidak valid membuat data source itu unavailable. Tool
+  baru `list_metrics` dan `get_metric`; `list_data_sources`, `describe_table`, dan `search_schema`
+  menampilkan isi katalog. Kolom `pii` di-mask di output `describe_table`, `profile_table`, dan
+  `run_sql` (termasuk Parquet), dan query yang alurnya tidak bisa diperiksa ditolak di data source
+  yang punya kolom `pii`.
 - Data source read-only dan primitif eksplorasi (F39, FR-51). Registry di `DATA_SOURCES_FILE`
   (DSN dari env), `GET /datasources`, dan `ProjectSettings.data_source_ids`. Tool
   `list_data_sources`, `search_schema`, `describe_table`, `profile_table`, dan `run_sql` di-bind
@@ -43,6 +51,9 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
 
 - Run yang melewati `recursion_limit` kini dijawab `/invoke` dengan 500 berisi pesan step limit, dan
   `/stream` dengan frame `error` berisi pesan yang sama, bukan `"Internal server error"`.
+- `demo-seed` mengisi setiap dataset demo dalam satu transaksi (F48). `docker compose up` yang
+  menjalankan ulang seed saat service hidup tidak lagi membuat tabel demo hilang sementara.
+- Error database untuk query yang membaca kolom `pii` hanya menampilkan SQLSTATE (F48).
 
 ### Fixed
 
