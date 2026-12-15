@@ -18,8 +18,8 @@ berulang ada di dev-time skill `.claude/skills/` (daftar di AGENTS.md § Dev-tim
   back-merge ke `develop` diselesaikan agent 2026-11-19 (`efe7364`, menunggu user push `develop`
   dan menghapus `release/v0.7.0` remote).
 - **Berikutnya:** M8 Analytics Core (direvisi 2026-11-26): F47 → F39 → F48 → F49 → F50 → F40.
-  F47 sudah di-merge. **F39 selesai** di working tree (menunggu user commit/PR
-  `feature/F39-data-source`), berikutnya **F48** (data catalog, termasuk penanda kolom `pii`).
+  F47 dan F39 sudah di-merge. **F48 selesai** di working tree (menunggu user commit/PR
+  `feature/F48-data-catalog`), berikutnya **F49** (kernel per thread, PRD §11 no. 12).
 - **Repo:** remote `origin` = `https://github.com/nurgoni/langgraph-boilerplate-agent.git`.
   User yang melakukan push. CLI `gh` tidak terpasang, jadi PR dibuka lewat web.
 - **Arsip:** Decision Log M0–M4 ada di
@@ -27,7 +27,7 @@ berulang ada di dev-time skill `.claude/skills/` (daftar di AGENTS.md § Dev-tim
   [archive/decision-log-m4-m5.md](archive/decision-log-m4-m5.md), dev-time skill + F32–F34 di
   [archive/decision-log-m6.md](archive/decision-log-m6.md), dan F35–F38 di
   [archive/decision-log-m7.md](archive/decision-log-m7.md).
-- **Terakhir diperbarui:** 2026-11-26 (F39 data source read-only)
+- **Terakhir diperbarui:** 2026-11-28 (F48 data catalog)
 
 ## Aturan Kerja
 
@@ -99,6 +99,12 @@ Ringkasan pelajaran dari M0–M6 yang masih berlaku (detail di arsip dan entri f
   `create_app` tidak membaca `datasources.yaml` repo (fixture autouse `isolate_data_sources`).
   psycopg menjalankan banyak statement sekaligus hanya tanpa parameter, dan `SET` di dalam
   statement berantai tidak mengubah transaksi yang sudah berjalan (pakai `BEGIN READ WRITE`).
+- **sqlglot 30:** kelas dasar node adalah `exp.Expr` (bukan `exp.Expression`) untuk type hint.
+  `qualify` meng-expand `*` dan mengisi alias tabel; rujukan seluruh baris menjadi `exp.TableColumn`,
+  dan subquery skalar dibungkus `exp.Subquery` (scope dicatat pada `SELECT` di dalamnya). `qualify`
+  butuh skema `dict[str, object]` untuk pyrefly.
+- **Docker Desktop bisa mati di tengah sesi:** test yang memakai Postgres lalu menggantung (koneksi
+  tanpa `connect_timeout`). Cek `docker info` sebelum menduga bug; fixture demo kini gagal cepat.
 - **Postgres + workspace:** `ORDER BY` teks memakai collation locale, jadi listing yang urutannya
   harus stabil memakai `COLLATE "C"`. `ToolRuntime` harus diberi parameter tipe
   (`ToolRuntime[HarnessContext]`).
@@ -108,6 +114,34 @@ Ringkasan pelajaran dari M0–M6 yang masih berlaku (detail di arsip dan entri f
   `\n\n` (dikecualikan), dan `check-yaml` butuh `--allow-multiple-documents` untuk lockfile pnpm.
 
 ## Decision Log
+
+### 2026-11-28: Data catalog dan masking PII dari F48
+
+- **Keputusan user:** schema katalog set lengkap (deskripsi, `pii`, catatan, metrik, dimensi,
+  join, tanpa sinonim). Katalog hanya lewat tool, tanpa system prompt. Kolom hasil yang diturunkan
+  dari kolom `pii` di-mask lewat lineage sqlglot; `count`, `WHERE`, dan `JOIN` tetap boleh.
+- **Keputusan desain:**
+  - `SchemaInspector.snapshot()` (satu query, saat data source dibuka) dipakai validasi katalog dan
+    `qualify`. Katalog tidak valid → data source unavailable, dengan lima masalah pertama.
+  - `PiiGuard` (`datasource/pii.py`) menelusuri scope sampai kolom tabel dasar. Fail closed hanya di
+    data source yang punya kolom `pii`: `row_to_json(t)`, `pg_stats`/`information_schema`, dan `*`
+    yang tidak ter-expand ditolak.
+  - Error database untuk query yang membaca `pii` hanya menampilkan SQLSTATE (error cast memuat
+    nilainya). `QueryFailedError.sqlstate` ditambahkan.
+  - Katalog demo tidak menyebut pola tertanam, supaya eval F40 tetap menguji penemuan.
+- **Hasil ukur:** smoke `qwen3.5:9b`, empat pertanyaan tanpa error tool. Gross revenue per channel
+  Oktober 2026 dan energi per site September 2026 tepat sampai desimal, lewat
+  `list_metrics → get_metric → run_sql`. Jumlah order 876 (termasuk cancelled, sesuai `order_count`),
+  sedangkan di F39 model hanya menghitung yang completed. Permintaan email ditolak dengan penjelasan,
+  dan riwayat thread tanpa email. Mutation check 11/12 terbunuh; yang bertahan adalah penjaga siklus
+  CTE rekursif, yang ternyata kode mati dan dihapus.
+- **Pelajaran:** `compose up <service>` menjalankan ulang dependency one-shot (`demo-seed`), jadi
+  seed harus aman saat service hidup: satu transaksi per dataset. Jangan mengedit script yang
+  di-mount ke container saat e2e berjalan (`sh` membacanya bertahap → exit 2). sqlglot 30
+  mengarahkan rujukan diri CTE rekursif ke scope cabang anchor, jadi penelusuran scope tidak berputar. Test pertama sempat menggantung karena Docker Desktop mati,
+  bukan karena kode.
+  Heredoc bash kembali mengubah `\n` di string Python dan gagal parse untuk script panjang berisi
+  backtick: tulis script lewat tool Write.
 
 ### 2026-11-26: Data source read-only dari F39
 

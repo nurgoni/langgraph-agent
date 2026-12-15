@@ -15,7 +15,8 @@ Service ini membungkus graph LangGraph dengan API FastAPI. Proses `agent-service
 - **Satu database Postgres.** Checkpoint percakapan, akun, project, memory, trace, metadata artifact,
   dan file workspace. Skema lengkapnya ada di [DATA_MODEL.md](DATA_MODEL.md).
 - **Data source read-only** (F39). Database analisa terpisah yang dibaca tool data lewat user
-  read-only, dipilih per project. Dua dataset demo di-seed compose.
+  read-only, dipilih per project. Dua dataset demo di-seed compose. Data catalog YAML opsional per
+  data source (F48) memberi definisi metrik, catatan data, dan penanda kolom `pii`.
 - **Endpoint HTTP.** Login, menjalankan agent (`/invoke`, `/stream`), riwayat, thread, project,
   skill, memory, trace, artifact, dan data source.
 
@@ -32,7 +33,7 @@ dev console Streamlit (ui) ─────────────────�
 Client, UI, dan frontend berkomunikasi dengan service hanya lewat HTTP: Python memakai schema dari
 `agent_service.schema`, dan frontend memakai tipe yang digenerate dari `contracts/`.
 
-Dokumen ini menjelaskan arsitektur yang **sudah dibangun** (`v0.7.0` ditambah F47 dan F39). Fitur
+Dokumen ini menjelaskan arsitektur yang **sudah dibangun** (`v0.7.0` ditambah F47, F39, dan F48). Fitur
 berikutnya ada di [ROADMAP](ROADMAP.md), dan keputusan besarnya di [ADR](adr/README.md). Bagian
 dokumen ini diperbarui oleh fitur yang mengubahnya.
 
@@ -50,7 +51,7 @@ src/agent_service/
 ├── files/     ArtifactStore (LocalArtifactStore), protocol Workspace (InMemoryWorkspace)
 ├── sandbox/   Sandbox protocol, RemoteSandbox, DockerSandbox, runner (service sandbox-runner)
 ├── datasource/ DataSourceRegistry, SqlDataSource, QueryGuard, SchemaInspector, TableProfiler,
-│              hasil query ke Parquet (F39)
+│              hasil query ke Parquet (F39), DataCatalog dan PiiGuard (F48)
 ├── memory/    DatabaseEngineProvider, migrator, CheckpointerProvider, StoreProvider, repository
 │              tabel (users, projects, thread_metadata, artifacts, run_traces), PostgresWorkspace,
 │              UserMemoryRepository
@@ -732,6 +733,47 @@ project.settings.data_source_ids ──► configurable ──► DataToolkit.to
 - **Domain-agnostic** (NFR-13). Tool dan deskripsinya tidak menyebut domain apa pun. Dataset demo
   (`docker/demo/`) hanya fixture: SQL deterministik (`setseed`), pola tertanam, dan kunci jawaban
   `planted_patterns.yaml` yang dicek test.
+
+### Data catalog (F48)
+
+```text
+datasources.yaml ── catalog: catalogs/<id>.yaml ──► DataSourceRegistry._open_one
+  load_catalog_file (Pydantic, extra=forbid) ─► SchemaInspector.snapshot() ─► DataCatalog.build
+      gagal (file tidak ada, field salah, tabel/kolom tidak ada) ─► data source unavailable
+list_metrics · get_metric          ◄── DataAccess.catalog(source)
+list_data_sources (nama metrik) · describe_table (deskripsi, catatan, join, metrik, [pii])
+search_schema (kecocokan katalog) · profile_table (nilai pii disembunyikan)
+run_sql: QueryGuard ─► PiiGuard.inspect (qualify + scope sqlglot) ─► fetch ─► mask ─► Parquet
+```
+
+- **Isi katalog** (ADR 0006, keputusan user F48): deskripsi tabel dan kolom, penanda `pii`,
+  catatan kualitas per tabel dan per data source, metrik (`name`, `description`, `expression`,
+  `table`, `filters`, `time_column`, `grain`, `unit`), dimensi, dan join. Path `catalog` relatif
+  terhadap folder file registry; compose me-mount `catalogs/` ke `/app/catalogs`.
+- **Validasi saat data source dibuka.** Setelah koneksi terbuka, `SchemaInspector.snapshot()`
+  membaca semua kolom tabel yang boleh dibaca dalam satu query, lalu `CatalogValidator` mengumpulkan
+  semua masalah: tabel dan kolom harus ada, ekspresi metrik dan filter harus bisa diparse `sqlglot`
+  dan bukan query, kolomnya harus ada (kolom tanpa nama tabel dicari di tabel dasar metrik), nama
+  metrik dan dimensi unik. Lima masalah pertama masuk alasan unavailable
+  (`Invalid catalog catalogs/<id>.yaml: ...`), dan service tetap start.
+- **Bukan compiler.** Model membaca definisi lewat `get_metric` dan menulis SQL sendiri. Katalog
+  hanya lewat tool, tanpa bagian system prompt (keputusan user F48); `list_data_sources` menyebut
+  nama metrik sebagai petunjuk. Deskripsi katalog menggantikan komentar database di
+  `describe_table`.
+- **PII** (keputusan user F48, PRD §11 no. 6). Kolom `pii` di-mask di contoh baris `describe_table`,
+  nilai `profile_table` (min, max, nilai teratas; null dan distinct tetap), dan kolom hasil `run_sql`
+  yang nilainya diturunkan dari kolom `pii`. `PiiGuard` menjalankan `qualify` sqlglot (expand `*`,
+  resolusi alias) lalu menelusuri scope (CTE, subquery, `UNION`, subquery berkorelasi, `unnest`,
+  CTE rekursif) sampai kolom tabel dasar. `count(...)` dan `IS [NOT] NULL`
+  tidak di-mask, dan kolom `pii` boleh dipakai di `WHERE`/`JOIN`. Query yang alurnya tidak bisa
+  dipastikan (rujukan seluruh baris `row_to_json(t)`, tabel di luar skema seperti `pg_stats`, `*`
+  yang tidak bisa di-expand) ditolak, tapi hanya di data source yang punya kolom `pii`. Error
+  database untuk query yang membaca kolom `pii` hanya menampilkan SQLSTATE, karena pesannya bisa
+  memuat nilai (`invalid input syntax for type integer: "..."`). Nilai yang di-mask menjadi
+  `[masked]`; `NULL` tetap `NULL`.
+- **Domain-agnostic.** Kode katalog tidak mengenal nama domain. Isi `catalogs/shop.yaml` dan
+  `catalogs/sensors.yaml` hanya fixture, dan sengaja tidak menyebut pola tertanam dataset demo
+  (supaya eval F40 tetap menguji penemuan, bukan membaca katalog).
 
 ## Agent dengan Tool
 

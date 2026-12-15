@@ -8,8 +8,8 @@ Project ini adalah rewrite dari [`agent-service-toolkit/`](agent-service-toolkit
 kode yang sederhana, eksplisit, dan mudah dites (Zen of Python).
 
 > **Status:** `v0.7.0` (M7 Files & Execution) sudah dirilis. M8 Analytics Core sedang berjalan:
-> F47 (step budget & retry guard) dan F39 (data source read-only & primitif eksplorasi) selesai,
-> berikutnya F48 (data catalog).
+> F47 (step budget & retry guard), F39 (data source read-only & primitif eksplorasi), dan F48
+> (data catalog) selesai, berikutnya F49 (kernel per thread).
 > Lihat [docs/ROADMAP.md](docs/ROADMAP.md) untuk status per fitur dan
 > [.agents/memory.md](.agents/memory.md) untuk konteks terkini.
 
@@ -133,6 +133,9 @@ docker compose down              # hentikan (tambahkan -v untuk menghapus data P
   selesai. Isinya dibuat ulang setiap kali stack dinyalakan. Untuk API di host:
   `docker compose up demo-seed`, lalu isi `DEMO_SHOP_DATABASE_URL`/`DEMO_SENSORS_DATABASE_URL` di
   `.env` (lihat `.env.example`).
+- **Data catalog (F48):** `catalogs/<id>.yaml` dirujuk `catalog` di `datasources.yaml` dan di-mount
+  read-only ke container. Katalog divalidasi saat service start. Katalog yang tidak cocok dengan
+  skema membuat data source itu unavailable (lihat `GET /datasources`), bukan menggagalkan service.
 - **Urutan start:** `postgres` (healthy) → `migrate` dan `demo-seed` (lalu selesai)
   → `agent-service` → `web` dan `ui`. Migrasi tidak dijalankan di lifespan, supaya beberapa replika tidak
   menjalankannya bersamaan.
