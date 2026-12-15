@@ -61,6 +61,11 @@ class SqlDataSource:
         )
 
     @property
+    def id(self) -> str:
+        """ID data source di registry."""
+        return self._id
+
+    @property
     def timeout_seconds(self) -> int:
         """Batas waktu satu query, dalam detik."""
         return self._timeout_seconds
@@ -110,7 +115,7 @@ class SqlDataSource:
                 "Filter or aggregate more, or query fewer rows."
             ) from error
         except psycopg.Error as error:
-            raise QueryFailedError(_database_message(error)) from error
+            raise QueryFailedError(_database_message(error), error.sqlstate) from error
         except PoolTimeout as error:
             logger.warning("Data source %s pool timed out", self._id)
             raise QueryFailedError("The database is not reachable right now.") from error
