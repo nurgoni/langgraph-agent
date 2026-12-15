@@ -188,7 +188,9 @@ def demo_database_urls() -> Iterator[dict[str, str]]:
     role = f"{DEMO_ROLE_PREFIX}{suffix}"
     password = uuid.uuid4().hex
     databases = {name: f"{TEST_DATABASE_PREFIX}demo_{name}_{suffix}" for name in DEMO_DATASET_NAMES}
-    with psycopg.connect(server_url, autocommit=True) as connection:
+    with psycopg.connect(
+        server_url, autocommit=True, connect_timeout=ADMIN_CONNECT_TIMEOUT_SECONDS
+    ) as connection:
         connection.execute(
             sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
                 sql.Identifier(role), sql.Literal(password)

@@ -1,4 +1,8 @@
-"""`GET /datasources` dan `ProjectSettings.data_source_ids` lewat API (FR-51)."""
+"""`GET /datasources` dan `ProjectSettings.data_source_ids` lewat API (FR-51).
+
+Acceptance F48: katalog yang merujuk kolom yang tidak ada membuat data source unavailable, dan
+service tetap start.
+"""
 
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -155,3 +159,56 @@ async def test_agent_routes_have_no_data_sources(data_client: tuple[AsyncClient,
     response = await client.post("/echo/invoke", json={"message": "hi"})
 
     assert response.json()["content"] == "None"
+
+
+BROKEN_CATALOG_YAML = """\
+tables:
+  - name: orders
+    columns:
+      - name: no_such_column
+"""
+
+
+async def test_invalid_catalog_makes_only_that_data_source_unavailable(
+    database_url: str,
+    demo_database_urls: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Acceptance F48: service tetap start, dan alasan unavailable menyebut masalah katalognya."""
+    (tmp_path / "catalogs").mkdir()
+    (tmp_path / "catalogs" / "shop.yaml").write_text(BROKEN_CATALOG_YAML, encoding="utf-8")
+    registry_file = tmp_path / "datasources.yaml"
+    registry_file.write_text(
+        REGISTRY_YAML.replace(
+            "    url_env: TEST_SHOP_URL\n",
+            "    url_env: TEST_SHOP_URL\n    catalog: catalogs/shop.yaml\n",
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("TEST_SHOP_URL", demo_database_urls["shop"])
+    monkeypatch.setenv("TEST_SENSORS_URL", demo_database_urls["sensors"])
+    settings = Settings(
+        _env_file=None,
+        use_fake_model=True,
+        database_url=database_url,
+        data_sources_file=registry_file,
+    )
+    app = create_app(settings, agents=[ChatbotAgent()], builtin_projects=[])
+
+    async with app.router.lifespan_context(app):
+        user = UserRecord(user_id="user-a", username="user-a", password_hash="", role="user")
+        token = app.state.authenticator.issue_token(user).access_token
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            response = await client.get("/datasources")
+
+    listing = DataSourceList.model_validate(response.json())
+    shop, sensors, _ = listing.data_sources
+    assert (shop.available, sensors.available) == (False, True)
+    assert shop.error == (
+        "Invalid catalog catalogs/shop.yaml: column public.orders.no_such_column does not exist"
+    )

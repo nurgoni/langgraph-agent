@@ -5,7 +5,7 @@ Semua informasi dibaca dari `pg_catalog`, terbatas pada tabel yang boleh dibaca 
 lalu di-quote, jadi identifier tidak pernah dirangkai mentah ke SQL.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -73,6 +73,19 @@ WHERE c.relkind IN ('r', 'v', 'm', 'p') AND has_table_privilege(c.oid, 'SELECT')
   AND (a.attname ILIKE %s OR col_description(c.oid, a.attnum) ILIKE %s)
 ORDER BY 1, 2, 3 NULLS FIRST
 LIMIT %s
+"""
+
+# Semua kolom tabel yang bisa dibaca, untuk validasi katalog dan analisa PII (F48).
+SNAPSHOT_SQL: Final = """
+SELECT n.nspname, c.relname, a.attname
+FROM pg_attribute AS a
+JOIN pg_class AS c ON c.oid = a.attrelid
+JOIN pg_namespace AS n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'v', 'm', 'p') AND has_table_privilege(c.oid, 'SELECT')
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+  AND n.nspname NOT LIKE 'pg\\_%'
+  AND a.attnum > 0 AND NOT a.attisdropped
+ORDER BY n.nspname, c.relname, a.attnum
 """
 
 
@@ -150,6 +163,36 @@ class SchemaMatch:
     comment: str | None
 
 
+@dataclass(frozen=True)
+class SchemaSnapshot:
+    """Nama kolom setiap tabel yang bisa dibaca, diambil sekali saat data source dibuka (F48).
+
+    Kunci `tables` adalah `schema.table`, dan nama kolom urut posisi.
+
+    >>> snapshot = SchemaSnapshot({"public.orders": ("order_id", "status")})
+    >>> snapshot.resolve("ORDERS"), snapshot.resolve("sales.orders")
+    ('public.orders', None)
+    >>> snapshot.has_column("public.orders", "Status")
+    True
+    """
+
+    tables: Mapping[str, tuple[str, ...]]
+
+    def resolve(self, table: str) -> str | None:
+        """Nama `schema.table` untuk `table` atau `schema.table` (schema default `public`)."""
+        schema, _, name = table.strip().lower().rpartition(".")
+        wanted = f"{schema or DEFAULT_SCHEMA}.{name}"
+        for qualified in self.tables:
+            if qualified.lower() == wanted:
+                return qualified
+        return None
+
+    def has_column(self, qualified_table: str, column: str) -> bool:
+        """Cek apakah tabel `schema.table` punya kolom `column` (tidak peka huruf besar)."""
+        columns = self.tables.get(qualified_table, ())
+        return column.lower() in {name.lower() for name in columns}
+
+
 def quote_identifier(name: str) -> str:
     """Quote identifier Postgres.
 
@@ -178,6 +221,14 @@ class SchemaInspector:
             ref = TableRef(str(schema), str(name))
             tables.append(TableInfo(ref, _text(comment), _int(estimate)))
         return tables
+
+    async def snapshot(self) -> SchemaSnapshot:
+        """Semua tabel yang bisa dibaca beserta nama kolomnya, dalam satu query."""
+        result = await self._source.fetch(SNAPSHOT_SQL)
+        tables: dict[str, list[str]] = {}
+        for schema, table, column in result.rows:
+            tables.setdefault(f"{schema}.{table}", []).append(str(column))
+        return SchemaSnapshot({name: tuple(columns) for name, columns in tables.items()})
 
     async def resolve(self, table: str) -> TableInfo:
         """Cocokkan `table` atau `schema.table` dari model ke tabel yang ada.

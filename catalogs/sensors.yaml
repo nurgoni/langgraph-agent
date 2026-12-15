@@ -1,0 +1,105 @@
+# Data catalog for the `sensors` demo data source (F48, FR-60, ADR 0006).
+# Validated against the database when the service starts: every table, column, and expression must
+# match the schema, or the data source becomes unavailable. Metric expressions are definitions for
+# the model to follow, not SQL that is assembled automatically.
+tables:
+  - name: sites
+    description: Buildings where sensors are installed.
+    columns:
+      - name: site_name
+        description: Display name of the site, such as "Site A".
+      - name: region
+        description: Region of the site (north, south, east, or west).
+      - name: climate_zone
+        description: temperate, tropical, or dry.
+  - name: devices
+    description: One sensor. Each site has two devices of each kind.
+    columns:
+      - name: kind
+        description: What the device measures, temperature, humidity, or power.
+      - name: unit
+        description: Unit of the readings, celsius, percent, or kW.
+      - name: installed_at
+        description: Date the device was installed.
+  - name: readings
+    description: Hourly sensor readings, one per device and hour when nothing goes wrong.
+    columns:
+      - name: recorded_at
+        description: Start of the hour the reading covers (UTC).
+      - name: value
+        description: Measured value in the unit of the device. Null when the sensor sent no value.
+
+metrics:
+  - name: average_temperature
+    description: Mean temperature reading.
+    expression: avg(readings.value)
+    table: readings
+    filters:
+      - devices.kind = 'temperature'
+    time_column: readings.recorded_at
+    grain: hour
+    unit: celsius
+  - name: average_humidity
+    description: Mean relative humidity reading.
+    expression: avg(readings.value)
+    table: readings
+    filters:
+      - devices.kind = 'humidity'
+    time_column: readings.recorded_at
+    grain: hour
+    unit: percent
+  - name: average_power
+    description: Mean power draw per power device and hour.
+    expression: avg(readings.value)
+    table: readings
+    filters:
+      - devices.kind = 'power'
+    time_column: readings.recorded_at
+    grain: hour
+    unit: kW
+  - name: energy_used
+    description: Energy used. Each hourly power reading in kW counts as kWh for that hour.
+    expression: sum(readings.value)
+    table: readings
+    filters:
+      - devices.kind = 'power'
+    time_column: readings.recorded_at
+    grain: hour
+    unit: kWh
+  - name: reading_count
+    description: Number of readings received, a measure of data completeness.
+    expression: count(*)
+    table: readings
+    time_column: readings.recorded_at
+    grain: hour
+    unit: readings
+
+dimensions:
+  - name: site
+    column: sites.site_name
+    description: Site of the device.
+  - name: region
+    column: sites.region
+    description: Region of the site.
+  - name: climate_zone
+    column: sites.climate_zone
+    description: Climate zone of the site.
+  - name: device_kind
+    column: devices.kind
+    description: What the device measures.
+  - name: device
+    column: readings.device_id
+    description: A single sensor.
+
+joins:
+  - left: readings.device_id
+    right: devices.device_id
+    description: Each reading comes from one device.
+  - left: devices.site_id
+    right: sites.site_id
+    description: Each device is installed at one site.
+
+notes:
+  - Never average or sum values across device kinds; their units differ (see devices.unit).
+  - A missing hour means no data arrived, not a zero value.
+  - Timestamps are UTC. Group by date_trunc on readings.recorded_at.

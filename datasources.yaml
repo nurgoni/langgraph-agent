@@ -1,14 +1,17 @@
 # Data source registry (F39, FR-51). Each DSN is read from the env var named in `url_env`, never
 # from this file, and should use a read-only database user. docker compose seeds both demo
-# databases (service `demo-seed`); see docker/demo/.
+# databases (service `demo-seed`); see docker/demo/. `catalog` is an optional data catalog (F48),
+# relative to this file.
 data_sources:
   - id: shop
     description: >-
       Demo online store: customers, products, orders, order lines, and refunds from 2025-01 to
       2026-10.
     url_env: DEMO_SHOP_DATABASE_URL
+    catalog: catalogs/shop.yaml
   - id: sensors
     description: >-
       Demo IoT sensors: sites, devices, and hourly temperature, humidity, and power readings from
       2026-05 to 2026-10.
     url_env: DEMO_SENSORS_DATABASE_URL
+    catalog: catalogs/sensors.yaml

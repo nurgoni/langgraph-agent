@@ -1,0 +1,137 @@
+# Data catalog for the `shop` demo data source (F48, FR-60, ADR 0006).
+# Validated against the database when the service starts: every table, column, and expression must
+# match the schema, or the data source becomes unavailable. Metric expressions are definitions for
+# the model to follow, not SQL that is assembled automatically.
+tables:
+  - name: customers
+    description: One row per registered customer.
+    columns:
+      - name: region
+        description: Sales region of the customer (north, south, east, or west).
+      - name: segment
+        description: Customer type, consumer or business.
+      - name: signup_date
+        description: Date the customer registered.
+      - name: email
+        description: Contact email. Missing for some customers.
+        pii: true
+  - name: products
+    description: Product catalog with the current list price.
+    columns:
+      - name: category
+        description: Product category.
+      - name: unit_price
+        description: Current list price. Use order_items.unit_price for what customers paid.
+  - name: orders
+    description: One row per order, including cancelled orders.
+    columns:
+      - name: ordered_at
+        description: When the order was placed (UTC). Use it as the order date.
+      - name: channel
+        description: Where the order was placed (web, app, or marketplace).
+      - name: status
+        description: completed or cancelled. Revenue counts completed orders only.
+  - name: order_items
+    description: Order lines. The line amount is quantity * unit_price.
+    columns:
+      - name: quantity
+        description: Units bought on this line.
+      - name: unit_price
+        description: Price paid per unit at order time.
+  - name: refunds
+    description: Money returned to customers, at most one refund per order.
+    columns:
+      - name: refunded_at
+        description: When the refund was paid (UTC), usually days after the order.
+      - name: amount
+        description: Refunded amount, part or all of the order total.
+
+metrics:
+  - name: order_count
+    description: Number of orders placed, cancelled ones included.
+    expression: count(*)
+    table: orders
+    time_column: orders.ordered_at
+    grain: day
+    unit: orders
+  - name: completed_order_count
+    description: Number of completed orders.
+    expression: count(*)
+    table: orders
+    filters:
+      - orders.status = 'completed'
+    time_column: orders.ordered_at
+    grain: day
+    unit: orders
+  - name: gross_revenue
+    description: Money from completed orders before refunds, dated by order time.
+    expression: sum(order_items.quantity * order_items.unit_price)
+    table: order_items
+    filters:
+      - orders.status = 'completed'
+    time_column: orders.ordered_at
+    grain: day
+    unit: currency
+  - name: refund_amount
+    description: Money refunded, dated by refund time.
+    expression: sum(refunds.amount)
+    table: refunds
+    time_column: refunds.refunded_at
+    grain: day
+    unit: currency
+  - name: average_order_value
+    description: Gross revenue per completed order.
+    expression: sum(order_items.quantity * order_items.unit_price) / count(DISTINCT orders.order_id)
+    table: order_items
+    filters:
+      - orders.status = 'completed'
+    time_column: orders.ordered_at
+    grain: month
+    unit: currency
+  - name: active_customers
+    description: Distinct customers with at least one completed order.
+    expression: count(DISTINCT orders.customer_id)
+    table: orders
+    filters:
+      - orders.status = 'completed'
+    time_column: orders.ordered_at
+    grain: month
+    unit: customers
+
+dimensions:
+  - name: region
+    column: customers.region
+    description: Region of the customer who placed the order.
+  - name: segment
+    column: customers.segment
+    description: Consumer or business customer.
+  - name: channel
+    column: orders.channel
+    description: Sales channel of the order.
+  - name: category
+    column: products.category
+    description: Category of the product on the order line.
+  - name: status
+    column: orders.status
+    description: Order status.
+
+joins:
+  - left: orders.customer_id
+    right: customers.customer_id
+    description: Each order belongs to one customer.
+  - left: order_items.order_id
+    right: orders.order_id
+    description: An order has one or more lines.
+  - left: order_items.product_id
+    right: products.product_id
+    description: Each line is for one product.
+  - left: refunds.order_id
+    right: orders.order_id
+    description: An order has at most one refund.
+
+notes:
+  - All amounts share one currency; there is no currency column.
+  - Timestamps are UTC. Group by date_trunc on the time column of the metric.
+  - >-
+    Net revenue is gross_revenue minus refund_amount, each computed on its own. Joining refunds to
+    order lines repeats each refund once per line.
