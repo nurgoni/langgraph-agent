@@ -17,17 +17,19 @@ berulang ada di dev-time skill `.claude/skills/` (daftar di AGENTS.md § Dev-tim
 - **Fase:** v0.7.0 (M7 Files & Execution) dirilis 2026-11-18. PR release #46 ter-squash ke `main`;
   back-merge ke `develop` diselesaikan agent 2026-11-19 (`efe7364`, menunggu user push `develop`
   dan menghapus `release/v0.7.0` remote).
-- **Berikutnya:** M8 Analytics Core (direvisi 2026-11-26): F47 → F39 → F48 → F49 → F50 → F40.
-  F47 dan F39 sudah di-merge. **F48 selesai** di working tree (menunggu user commit/PR
-  `feature/F48-data-catalog`), berikutnya **F49** (kernel per thread, PRD §11 no. 12).
+- **Berikutnya:** M8 Analytics Core: F47 → F39 → F48 → **F51 → F52** → F49 → F50 → F40. F47, F39,
+  dan F48 sudah di-merge. **F51 selesai** (commit kode oleh user, dokumen menunggu commit, lalu
+  push/PR `feature/F51-server-package`). Berikutnya **F52** (container, registry, layer,
+  `ServerSettings`), dengan pola kerja yang sama: agent menyiapkan tooling dan panduan, user
+  menulis kodenya.
 - **Repo:** remote `origin` = `https://github.com/nurgoni/langgraph-boilerplate-agent.git`.
   User yang melakukan push. CLI `gh` tidak terpasang, jadi PR dibuka lewat web.
 - **Arsip:** Decision Log M0–M4 ada di
   [archive/decision-log-m0-m4.md](archive/decision-log-m0-m4.md), F26–F31 di
   [archive/decision-log-m4-m5.md](archive/decision-log-m4-m5.md), dev-time skill + F32–F34 di
-  [archive/decision-log-m6.md](archive/decision-log-m6.md), dan F35–F38 di
-  [archive/decision-log-m7.md](archive/decision-log-m7.md).
-- **Terakhir diperbarui:** 2026-11-28 (F48 data catalog)
+  [archive/decision-log-m6.md](archive/decision-log-m6.md), dan F35–F38 beserta entri pasca rilis
+  v0.7.0 di [archive/decision-log-m7.md](archive/decision-log-m7.md).
+- **Terakhir diperbarui:** 2026-12-22 (F51 selesai, e2e 22/22)
 
 ## Aturan Kerja
 
@@ -66,7 +68,11 @@ Ringkasan pelajaran dari M0–M6 yang masih berlaku (detail di arsip dan entri f
   disingkirkan sementara. `ruff format --check .` juga memformat blok Python di Markdown.
 - **Test:** pytest `--import-mode=importlib`, jadi file test tidak saling import dan fixture
   `conftest.py` hanya berlaku di foldernya. `ASGITransport` tidak menjalankan lifespan. Respons
-  `FakeModel` berputar. Tabel migrasi baru masuk `KEPT_TABLES` di `tests/conftest.py`.
+  `FakeModel` berputar. Tabel migrasi baru masuk `KEPT_TABLES` di `conftest.py` root (sejak F51).
+- **Dua package (F51):** library di `src/agent_service/` + `tests/`, server di
+  `server/src/agent_api/` + `server/tests/`. Semua `uv run` dari root. Test yang menjalankan app
+  atau runner ditaruh di `server/tests/`. `tests/test_package_boundary.py` gagal jika library
+  meng-import `agent_api` atau pustaka HTTP.
 - **Verifikasi:** mutation check (patahkan logika sebentar lewat Edit, pastikan test gagal, lalu
   kembalikan) untuk test yang lulus di percobaan pertama, tetapi jangan saat e2e Docker sedang
   build. Smoke test dengan model asli (Ollama `qwen3.5:9b`) adalah satu-satunya cara menangkap
@@ -114,6 +120,48 @@ Ringkasan pelajaran dari M0–M6 yang masih berlaku (detail di arsip dan entri f
   `\n\n` (dikecualikan), dan `check-yaml` butuh `--allow-multiple-documents` untuk lockfile pnpm.
 
 ## Decision Log
+
+### 2026-12-22: Package server dari F51
+
+- **Pelaksanaan:** user menulis kode dari panduan agent. Agent menyiapkan tooling, memverifikasi,
+  dan menulis dokumen. Commit 1 dan 2 digabung (detail di ROADMAP § F51, Penyesuaian).
+- **Hasil ukur:** 1326 pytest, pyrefly 0 error, kontrak API identik. E2E Compose 22/22 (53 dtk)
+  dengan image dari `server/docker/Dockerfile`: service 827 MB, sandbox-runner 827 MB, ui 884 MB.
+- **Pelajaran:**
+  - Script ganti-import mekanis harus juga mencakup bentuk `from agent_service import <modul>`.
+    Bentuk itu terlewat untuk `export_contracts`.
+  - Path yang dihitung dengan `parents[n]` paling sering terlewat saat memindah file. Setelah
+    pindah, periksa setiap `parents[` dan `__file__` di file yang dipindah dan di `conftest.py`.
+  - Commit gagal karena `RM` (perbaikan setelah `git add` belum di-stage), dan karena hook ruff
+    memperbaiki file. Keduanya membatalkan commit tanpa error yang jelas di `git log`.
+  - `git add -A <folder>` ikut menangkap pekerjaan langkah berikutnya. Jika langkah dikerjakan di
+    luar urutan, tahan dulu sampai commit sebelumnya terbentuk.
+  - Re-export yang tidak sengaja (`agent_api.auth` meng-import `hash_password`) membuat import lama
+    tetap lolos test. Grep rujukan lama, jangan hanya mengandalkan test hijau.
+  - Jaringan mesin putus-sambung (DNS `no such host`, TLS ditolak `ghcr.io`, unduhan terpotong).
+    Fixture e2e selalu `up --build`, jadi registry harus terjangkau walaupun image sudah ada.
+    Build image satu per satu dengan retry, cek dengan `curl` ke endpoint token registry, lalu
+    jalankan e2e dengan retry hanya untuk error jaringan.
+
+### 2026-12-16: Pemisahan package server (F51, F52)
+
+- **Keputusan user:** library tetap di root (`src/agent_service/`), lapisan HTTP menjadi package
+  `agent_api` di `server/` (uv workspace), sandbox runner ikut pindah. Registry dibuat oleh fungsi
+  dan didaftarkan eksplisit (bukan global + decorator seperti order-system). Dua PR: F51 mekanis,
+  F52 desain (pola order-system phase 02–03). Bentuk error tetap `{"detail": str}`. `Settings`
+  dipecah menjadi `ServerSettings`. Dikerjakan sebelum F49
+  ([ADR 0008](../docs/adr/0008-server-package-and-layers.md)).
+- **Aturan kerja khusus F51/F52:** semua kode Python ditulis ulang oleh user dari panduan agent
+  (alur + penjelasan + kode lengkap). Agent menyiapkan tooling (pyproject, uv.lock, Docker,
+  compose, CI, pre-commit), memverifikasi, dan menulis dokumen. Panduan dibagi per tahap supaya
+  tidak terlalu banyak sekaligus.
+- **Keputusan desain:** `hash_password`/`verify_password` pindah ke `agent_service/memory/passwords.py`
+  (dipakai `manage.py` dan `Authenticator`). `tests/conftest.py` pindah ke root supaya fixture
+  bersama berlaku untuk `server/tests/`. Test yang memakai app pindah ke `server/tests/`.
+  `DEFAULT_DATA_SOURCES_FILE` sementara menunjuk `server/config/datasources.yaml`, lalu pindah ke
+  `ServerSettings` di F52.
+- **Temuan:** `.dockerignore` lama tidak mengecualikan `frontend/`, jadi `node_modules` ikut
+  terkirim di setiap build image Python. Diperbaiki di tooling F51.
 
 ### 2026-11-28: Data catalog dan masking PII dari F48
 
@@ -218,40 +266,6 @@ Ringkasan pelajaran dari M0–M6 yang masih berlaku (detail di arsip dan entri f
 - **Temuan yang memicu revisi:** `recursion_limit` tidak pernah diatur, sehingga default LangGraph
   terpasang (10.007) praktis tanpa batas. Belum ada batas retry. `run_python` kehilangan state di
   setiap pemanggilan.
-
-### 2026-11-19: Audit dokumentasi dan ERD
-
-- **Temuan:** bagian umum `docs/ARCHITECTURE.md` (Gambaran Besar masih `v0.3.0`, Layer, Siklus
-  Hidup, tabel Error, Client masih menyebut ID user dari header, Deployment, Testing) dan awal
-  `README.md` (status `v0.1.0`, daftar fitur, diagram) usang. Penyebabnya, setiap fitur hanya
-  menambah bagiannya sendiri. `PRD.md` §7–§8 juga belum sinkron (endpoint F30/F31/F35 masih di
-  tabel rencana, schema tanpa `truncated`/`artifacts`/`tool_approval`).
-- **Keputusan desain:** ERD ditulis di `docs/DATA_MODEL.md` (Mermaid), bukan di ARCHITECTURE.md.
-  Thread digambar sebagai entitas virtual, karena tidak punya tabel. Definition of Done
-  (`AGENTS.md`) dan skill `feature-workflow` § 6 kini mewajibkan bagian umum ARCHITECTURE.md dan
-  `DATA_MODEL.md` ikut diperbarui.
-- **Temuan model data:** tidak ada foreign key, jadi penghapusan berantai dilakukan aplikasi
-  (`ThreadRepository._remove`, `ProjectService.delete`). `run_traces` tidak ikut terhapus saat
-  thread/project dihapus. Artifact yang di-upload tetapi tidak pernah dikirim (`thread_id` NULL)
-  tidak dibersihkan otomatis. Tidak ada endpoint hapus user.
-- **Pelajaran:** `pre-commit run` memanggil git secara internal, jadi tidak dipakai agent. Cek
-  dokumen cukup `ruff format --check .` + script whitespace/EOF/link. Komentar atribut Mermaid
-  `erDiagram` dihindarkan dari `{ } < > |`.
-
-### 2026-11-19: Rilis v0.7.0 ter-squash, perbaikan workflow merge
-
-- **Kejadian:** PR release #46 (`release/v0.7.0` → `main`) di-squash, bukan merge commit. Isi `main`
-  (`9bafd36`) dan tag `v0.7.0` benar (`git diff release/v0.7.0 main` kosong), tetapi `main` tidak
-  memuat commit `develop`, jadi back-merge konflik di `CHANGELOG.md` dan `.agents/memory.md`.
-- **Perbaikan (git dijalankan agent atas izin user, khusus tugas ini):** konflik diambil dari versi
-  `main` (`git checkout --theirs`), index diverifikasi identik dengan `main`, lalu back-merge
-  di-commit (`efe7364`). `main` kembali menjadi leluhur `develop`. Push gagal dari terminal agent
-  (kredensial HTTPS tidak tersedia), jadi push tetap oleh user. Aturan "git dijalankan user"
-  tetap berlaku untuk pekerjaan lain.
-- **Pencegahan:** CONTRIBUTING § Setup Awal Repo kini memakai ruleset per branch (`main` hanya
-  Merge, `develop` hanya Squash, default commit squash = judul PR). § Release dan skill `release`
-  mendapat langkah pemulihan "jika release terlanjur di-squash". Skill `git-handoff` mengingatkan
-  pemeriksaan judul commit squash (#40 memakai judul F33, #45 memakai nama branch).
 
 ### 2026-11-15: Rencana Fase 2 (M4–M10)
 
