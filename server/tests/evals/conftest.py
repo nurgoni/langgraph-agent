@@ -4,10 +4,10 @@ from collections.abc import AsyncIterator
 
 import pytest
 from agent_api.app import create_app
+from agent_api.core.settings import ServerSettings
 from httpx import ASGITransport
 
 from agent_service.client import AgentClient
-from agent_service.core.settings import Settings
 from agent_service.memory.users import UserRecord
 
 BASE_URL = "http://testserver"
@@ -16,7 +16,7 @@ BASE_URL = "http://testserver"
 @pytest.fixture
 async def eval_client(database_url: str) -> AsyncIterator[AgentClient]:
     """Client service account terhadap app dengan agent dan project bawaan."""
-    settings = Settings(_env_file=None, use_fake_model=True, database_url=database_url)
+    settings = ServerSettings(_env_file=None, use_fake_model=True, database_url=database_url)
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         account = UserRecord(user_id="evals", username="evals", password_hash="", role="service")

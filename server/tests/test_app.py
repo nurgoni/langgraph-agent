@@ -5,6 +5,7 @@ from agent_api.app import (
     build_search_backend,
     create_app,
 )
+from agent_api.core.settings import ServerSettings
 from agent_api.threads import ThreadRepository
 from fastapi import FastAPI
 from langchain_core.language_models import BaseChatModel
@@ -15,7 +16,6 @@ from agent_service.agents.base import AgentGraph, Checkpointer
 from agent_service.agents.chatbot import ChatbotAgent
 from agent_service.agents.registry import AgentRegistry
 from agent_service.agents.tools.web_search import FirecrawlSearch, UnconfiguredSearch
-from agent_service.core.settings import Settings
 from agent_service.memory.migrator import DatabaseNotMigratedError, expected_heads
 
 
@@ -30,7 +30,7 @@ def test_create_app_has_no_registry_before_lifespan(app: FastAPI) -> None:
     assert not hasattr(app.state, "registry")
 
 
-def test_unknown_default_agent_is_rejected(settings: Settings) -> None:
+def test_unknown_default_agent_is_rejected(settings: ServerSettings) -> None:
     with pytest.raises(DefaultAgentNotRegisteredError):
         create_app(settings, default_agent_id="missing")
 
@@ -57,7 +57,7 @@ async def test_lifespan_refuses_unmigrated_database(app: FastAPI, database_url: 
             )
 
 
-async def test_failed_agent_does_not_stop_startup(settings: Settings) -> None:
+async def test_failed_agent_does_not_stop_startup(settings: ServerSettings) -> None:
     agents = [ChatbotAgent(), BrokenAgent(agent_id="broken", description="Broken")]
     app = create_app(settings, agents=agents)
 
@@ -66,14 +66,14 @@ async def test_failed_agent_does_not_stop_startup(settings: Settings) -> None:
         assert not app.state.registry.is_available("broken")
 
 
-def test_search_backend_follows_firecrawl_key(settings: Settings) -> None:
+def test_search_backend_follows_firecrawl_key(settings: ServerSettings) -> None:
     configured = settings.model_copy(update={"firecrawl_api_key": SecretStr("fc-test")})
 
     assert isinstance(build_search_backend(settings), UnconfiguredSearch)
     assert isinstance(build_search_backend(configured), FirecrawlSearch)
 
 
-async def test_default_agents_include_research_agents(settings: Settings) -> None:
+async def test_default_agents_include_research_agents(settings: ServerSettings) -> None:
     app = create_app(settings)
 
     async with app.router.lifespan_context(app):

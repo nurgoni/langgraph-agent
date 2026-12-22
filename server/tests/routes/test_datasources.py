@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from agent_api.app import create_app
+from agent_api.core.settings import ServerSettings
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from langchain_core.language_models import BaseChatModel
@@ -19,7 +20,6 @@ from langgraph.store.base import BaseStore
 
 from agent_service.agents.base import AgentGraph, BaseAgent, Checkpointer
 from agent_service.agents.chatbot import ChatbotAgent
-from agent_service.core.settings import Settings
 from agent_service.memory.users import UserRecord
 from agent_service.schema.datasources import DataSourceList
 from agent_service.schema.projects import Project
@@ -68,7 +68,7 @@ async def data_client(
     monkeypatch.setenv("TEST_SHOP_URL", demo_database_urls["shop"])
     monkeypatch.setenv("TEST_SENSORS_URL", demo_database_urls["sensors"])
     monkeypatch.delenv("TEST_OFFLINE_URL", raising=False)
-    settings = Settings(
+    settings = ServerSettings(
         _env_file=None,
         use_fake_model=True,
         database_url=database_url,
@@ -188,7 +188,7 @@ async def test_invalid_catalog_makes_only_that_data_source_unavailable(
     )
     monkeypatch.setenv("TEST_SHOP_URL", demo_database_urls["shop"])
     monkeypatch.setenv("TEST_SENSORS_URL", demo_database_urls["sensors"])
-    settings = Settings(
+    settings = ServerSettings(
         _env_file=None,
         use_fake_model=True,
         database_url=database_url,

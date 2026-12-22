@@ -43,7 +43,7 @@ class ModelFactory:
     Nama `fake` menghasilkan `FakeModel`. Nama lain menghasilkan `ChatOpenAI` yang diarahkan
     ke endpoint OpenAI-compatible di `LLM_BASE_URL`, dengan batas token jawaban (FR-30).
 
-    >>> factory = ModelFactory(Settings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32))
+    >>> factory = ModelFactory(Settings(_env_file=None, use_fake_model=True))
     >>> type(factory.create()).__name__
     'FakeModel'
     >>> factory.create("fake") is factory.create()
@@ -80,7 +80,7 @@ class ModelFactory:
         Raises:
             UnknownModelError: Jika nama model tidak ada di `AVAILABLE_MODELS`.
 
-        >>> settings = Settings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32)
+        >>> settings = Settings(_env_file=None, use_fake_model=True)
         >>> ModelFactory(settings).resolve_name()
         'fake'
         """
@@ -92,7 +92,7 @@ class ModelFactory:
     def resolve_max_tokens(self, max_tokens: int | None = None) -> int:
         """Batas token final: nilai yang diberikan, atau `LLM_MAX_TOKENS`.
 
-        >>> settings = Settings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32)
+        >>> settings = Settings(_env_file=None, use_fake_model=True)
         >>> ModelFactory(settings).resolve_max_tokens(256)
         256
         """
@@ -164,5 +164,5 @@ class ModelFactory:
 
 
 if __name__ == "__main__":
-    factory = ModelFactory(Settings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32))
+    factory = ModelFactory(Settings(_env_file=None, use_fake_model=True))
     print(factory.create().invoke("Halo").content)

@@ -13,10 +13,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from agent_api.artifacts import ArtifactService
 from agent_api.auth import Authenticator, InvalidTokenError, Principal
+from agent_api.core.settings import ServerSettings
 from agent_api.projects import ProjectService
 from agent_api.threads import ThreadRepository
 from agent_service.agents.registry import AgentRegistry
-from agent_service.core.settings import Settings
 from agent_service.datasource.registry import DataSourceRegistry
 from agent_service.harness.skills.registry import SkillRegistry
 from agent_service.llm.factory import ModelFactory
@@ -28,8 +28,8 @@ from agent_service.memory.user_memories import UserMemoryRepository
 bearer_scheme = HTTPBearer(auto_error=False, description="Access token dari `POST /auth/login`.")
 
 
-def get_settings(request: Request) -> Settings:
-    """Ambil `Settings` milik app yang sedang melayani request."""
+def get_settings(request: Request) -> ServerSettings:
+    """Ambil `ServerSettings` milik app yang sedang melayani request."""
     return request.app.state.settings
 
 
@@ -105,7 +105,7 @@ def current_principal(
     return authenticator.verify_token(credentials.credentials)
 
 
-SettingsDep = Annotated[Settings, Depends(get_settings)]
+SettingsDep = Annotated[ServerSettings, Depends(get_settings)]
 RegistryDep = Annotated[AgentRegistry, Depends(get_registry)]
 ModelFactoryDep = Annotated[ModelFactory, Depends(get_model_factory)]
 ThreadRepositoryDep = Annotated[ThreadRepository, Depends(get_thread_repository)]

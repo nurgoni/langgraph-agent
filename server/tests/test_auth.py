@@ -12,11 +12,11 @@ from agent_api.auth import (
     InvalidCredentialsError,
     InvalidTokenError,
 )
+from agent_api.core.settings import ServerSettings
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from agent_service.core.settings import Settings
 from agent_service.memory.database import DatabaseEngineProvider
 from agent_service.memory.passwords import hash_password
 from agent_service.memory.users import UserRecord, UserRepository
@@ -205,7 +205,7 @@ async def test_health_and_login_need_no_token(anonymous_client: AsyncClient) -> 
 
 @pytest.fixture
 async def cors_client(database_url: str) -> AsyncIterator[AsyncClient]:
-    settings = Settings(
+    settings = ServerSettings(
         _env_file=None,
         use_fake_model=True,
         database_url=database_url,

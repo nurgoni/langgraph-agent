@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from agent_api.core.settings import ServerSettings
 from httpx import AsyncClient
 
-from agent_service.core.settings import Settings
 from agent_service.schema.artifacts import ArtifactRef
 from agent_service.schema.responses import ChatHistory
 
@@ -19,8 +19,8 @@ type AuthHeaders = Callable[..., dict[str, str]]
 
 
 @pytest.fixture
-def settings(database_url: str) -> Settings:
-    return Settings(
+def settings(database_url: str) -> ServerSettings:
+    return ServerSettings(
         _env_file=None, use_fake_model=True, database_url=database_url, artifact_max_bytes=MAX_BYTES
     )
 

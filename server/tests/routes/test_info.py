@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 from agent_api.app import create_app
+from agent_api.core.settings import ServerSettings
 from httpx import ASGITransport, AsyncClient
 from langchain_core.language_models import BaseChatModel
 from langgraph.store.base import BaseStore
@@ -9,7 +10,6 @@ from pydantic import BaseModel, ConfigDict
 
 from agent_service.agents.base import AgentGraph, Checkpointer
 from agent_service.agents.chatbot import ChatbotAgent
-from agent_service.core.settings import Settings
 from agent_service.memory.users import UserRecord
 from agent_service.schema.responses import ServiceMetadata
 
@@ -33,7 +33,7 @@ class BrokenAgent(ChatbotAgent):
 
 @pytest.fixture
 async def multi_agent_client(database_url: str) -> AsyncIterator[AsyncClient]:
-    settings = Settings(
+    settings = ServerSettings(
         _env_file=None,
         use_fake_model=True,
         database_url=database_url,

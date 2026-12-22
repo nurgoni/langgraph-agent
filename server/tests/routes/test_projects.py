@@ -4,6 +4,7 @@ from typing import Any
 import psycopg
 import pytest
 from agent_api.app import create_app
+from agent_api.core.settings import ServerSettings
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from langchain_core.language_models import BaseChatModel
@@ -15,7 +16,6 @@ from langgraph.store.base import BaseStore
 from agent_service.agents.base import AgentGraph, BaseAgent, Checkpointer
 from agent_service.agents.catalog import BuiltinProject
 from agent_service.agents.chatbot import ChatbotAgent
-from agent_service.core.settings import Settings
 from agent_service.llm.reasoning import ReasoningChatOpenAI
 from agent_service.memory.users import UserRecord
 from agent_service.schema.projects import Project, ProjectList
@@ -326,7 +326,7 @@ def recorder() -> RecordingAgent:
 async def model_client(
     database_url: str, recorder: RecordingAgent
 ) -> AsyncIterator[tuple[AsyncClient, FastAPI]]:
-    settings = Settings(
+    settings = ServerSettings(
         _env_file=None,
         use_fake_model=True,
         database_url=database_url,

@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from agent_api.app import create_app
+from agent_api.core.settings import ServerSettings
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langgraph.store.base import BaseStore
@@ -12,7 +13,6 @@ from langgraph.store.base import BaseStore
 from agent_service.agents.base import AgentGraph, Checkpointer
 from agent_service.agents.chatbot import ChatbotAgent
 from agent_service.client import AgentClient, AgentClientError
-from agent_service.core.settings import Settings
 from agent_service.llm.fake import DEFAULT_FAKE_RESPONSE, FakeModel
 from agent_service.memory.database import DatabaseEngineProvider
 from agent_service.memory.passwords import hash_password
@@ -48,7 +48,7 @@ async def transport(database_url: str) -> AsyncIterator[httpx.ASGITransport]:
         users = UserRepository(engine)
         for username in ("alice", "bob"):
             await users.create(username, hash_password(PASSWORD))
-    settings = Settings(_env_file=None, use_fake_model=True, database_url=database_url)
+    settings = ServerSettings(_env_file=None, use_fake_model=True, database_url=database_url)
     app = create_app(settings, agents=[ChatbotAgent(), ThinkingAgent()])
     async with app.router.lifespan_context(app):
         yield httpx.ASGITransport(app=app)

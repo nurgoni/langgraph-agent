@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from agent_api.artifacts import ArtifactService
 from agent_api.auth import Authenticator
+from agent_api.core.settings import ServerSettings
 from agent_api.dependencies import current_principal
 from agent_api.errors import register_exception_handlers
 from agent_api.projects import ProjectService
@@ -40,7 +41,6 @@ from agent_service.agents.registry import AgentRegistry
 from agent_service.agents.tools.data import DataAccess, DataToolkit
 from agent_service.agents.tools.web_search import SearchBackend, create_search_backend
 from agent_service.core.env import EnvReader
-from agent_service.core.settings import Settings
 from agent_service.datasource.registry import DataSourceRegistry, load_entries
 from agent_service.files.artifacts import LocalArtifactStore
 from agent_service.harness.context_policy import ContextPolicy
@@ -80,7 +80,7 @@ class DefaultAgentNotRegisteredError(ValueError):
 
 
 def create_app(
-    settings: Settings | None = None,
+    settings: ServerSettings | None = None,
     agents: Sequence[BaseAgent] | None = None,
     default_agent_id: str = DEFAULT_AGENT_ID,
     builtin_projects: Sequence[BuiltinProject] = BUILTIN_PROJECTS,
@@ -88,7 +88,7 @@ def create_app(
 ) -> FastAPI:
     """Bangun app FastAPI. Tidak ada koneksi atau load agent sebelum lifespan berjalan.
 
-    Dipakai uvicorn sebagai factory (`--factory`), sehingga `Settings` dibaca saat app dibuat,
+    Dipakai uvicorn sebagai factory (`--factory`), sehingga `ServerSettings` dibaca saat app dibuat,
     bukan saat modul di-import.
 
     Args:
@@ -110,12 +110,12 @@ def create_app(
         DefaultAgentNotRegisteredError: Jika `default_agent_id` tidak ada di `agents`.
         InvalidDataSourcesFileError: Jika `DATA_SOURCES_FILE` ada tetapi tidak valid.
 
-    >>> settings = Settings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32)
+    >>> settings = ServerSettings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32)
     >>> app = create_app(settings)
     >>> app.title, app.state.default_agent_id
     ('Agent Service', 'chatbot')
     """
-    resolved_settings = Settings() if settings is None else settings
+    resolved_settings = ServerSettings() if settings is None else settings
     resolved_skills = default_skill_registry() if skill_registry is None else skill_registry
     data_sources = build_data_source_registry(resolved_settings)
     if agents is None:
@@ -172,7 +172,7 @@ def default_skill_registry() -> SkillRegistry:
 
 
 @asynccontextmanager
-async def open_sandbox(settings: Settings) -> AsyncGenerator[Sandbox | None]:
+async def open_sandbox(settings: ServerSettings) -> AsyncGenerator[Sandbox | None]:
     """`RemoteSandbox` ke `sandbox-runner` selama lifespan, atau `None` tanpa `SANDBOX_URL`."""
     if settings.sandbox_url is None or settings.sandbox_token is None:
         yield None
@@ -183,10 +183,10 @@ async def open_sandbox(settings: Settings) -> AsyncGenerator[Sandbox | None]:
         yield sandbox
 
 
-def build_workspace_toolkit(settings: Settings) -> WorkspaceToolkit:
+def build_workspace_toolkit(settings: ServerSettings) -> WorkspaceToolkit:
     """Tool file workspace, ditambah tool eksekusi jika `SANDBOX_URL` diisi (F37).
 
-    >>> settings = Settings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32)
+    >>> settings = ServerSettings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32)
     >>> [tool.name for tool in build_workspace_toolkit(settings).tools][-1]
     'share_file'
     """
@@ -194,7 +194,7 @@ def build_workspace_toolkit(settings: Settings) -> WorkspaceToolkit:
     return WorkspaceToolkit(settings.tool_output_max_tokens, execution_timeout_seconds=timeout)
 
 
-def build_data_source_registry(settings: Settings) -> DataSourceRegistry:
+def build_data_source_registry(settings: ServerSettings) -> DataSourceRegistry:
     """Registry data source dari `DATA_SOURCES_FILE`, belum dibuka (F39).
 
     Raises:
@@ -209,15 +209,15 @@ def build_data_source_registry(settings: Settings) -> DataSourceRegistry:
     )
 
 
-def build_data_access(settings: Settings, registry: DataSourceRegistry) -> DataAccess:
+def build_data_access(settings: ServerSettings, registry: DataSourceRegistry) -> DataAccess:
     """Akses data source untuk tool, dengan `SQL_MAX_ROWS` dan `PROFILE_EXACT_MAX_ROWS`."""
     return DataAccess(registry, settings.sql_max_rows, settings.profile_exact_max_rows)
 
 
-def build_search_backend(settings: Settings) -> SearchBackend:
+def build_search_backend(settings: ServerSettings) -> SearchBackend:
     """Mesin pencari untuk tool web search, dari `FIRECRAWL_API_KEY` di `Settings`.
 
-    >>> settings = Settings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32)
+    >>> settings = ServerSettings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32)
     >>> type(build_search_backend(settings)).__name__
     'UnconfiguredSearch'
     """
@@ -226,7 +226,7 @@ def build_search_backend(settings: Settings) -> SearchBackend:
 
 
 def _build_lifespan(
-    settings: Settings,
+    settings: ServerSettings,
     agents: Sequence[BaseAgent],
     builtin_projects: Sequence[BuiltinProject],
     skill_registry: SkillRegistry,

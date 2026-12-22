@@ -2,6 +2,7 @@
 
 import pytest
 from agent_api.app import create_app
+from agent_api.core.settings import ServerSettings
 from fastapi import FastAPI
 from httpx import AsyncClient
 from langchain_core.language_models import BaseChatModel
@@ -13,7 +14,6 @@ from langgraph.store.base import BaseStore
 from agent_service.agents.base import AgentGraph, BaseAgent, Checkpointer
 from agent_service.agents.chatbot import ChatbotAgent
 from agent_service.agents.errors import STEP_LIMIT_ERROR_DETAIL
-from agent_service.core.settings import Settings
 from agent_service.schema.stream import STREAM_EVENT_ADAPTER, ErrorEvent
 
 RECURSION_LIMIT = 6
@@ -61,8 +61,8 @@ class EndlessAgent(BaseAgent):
 
 
 @pytest.fixture
-def settings(database_url: str) -> Settings:
-    return Settings(
+def settings(database_url: str) -> ServerSettings:
+    return ServerSettings(
         _env_file=None,
         use_fake_model=True,
         database_url=database_url,
@@ -71,7 +71,7 @@ def settings(database_url: str) -> Settings:
 
 
 @pytest.fixture
-def app(settings: Settings) -> FastAPI:
+def app(settings: ServerSettings) -> FastAPI:
     agents = [
         ChatbotAgent(),
         StepCountingAgent(agent_id="steps", description="Counts steps"),

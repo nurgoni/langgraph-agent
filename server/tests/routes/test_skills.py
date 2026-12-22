@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 from agent_api.app import create_app
+from agent_api.core.settings import ServerSettings
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from agent_service.agents.chatbot import ChatbotAgent
-from agent_service.core.settings import Settings
 from agent_service.harness.skills.registry import SkillRegistry
 from agent_service.harness.skills.sources import FilesystemSkillSource
 from agent_service.memory.users import UserRecord
@@ -86,7 +86,7 @@ async def custom_skill_client(
     broken.mkdir()
     (broken / "SKILL.md").write_text("missing frontmatter", encoding="utf-8")
     registry = SkillRegistry([FilesystemSkillSource(tmp_path)])
-    settings = Settings(_env_file=None, use_fake_model=True, database_url=database_url)
+    settings = ServerSettings(_env_file=None, use_fake_model=True, database_url=database_url)
     app = create_app(settings, agents=[ChatbotAgent()], skill_registry=registry)
     async with app.router.lifespan_context(app):
         user = UserRecord(user_id="user-a", username="user-a", password_hash="", role="user")
@@ -125,7 +125,7 @@ async def test_startup_logs_invalid_skill(
     broken = tmp_path / "broken"
     broken.mkdir()
     (broken / "SKILL.md").write_text("missing frontmatter", encoding="utf-8")
-    settings = Settings(_env_file=None, use_fake_model=True, database_url=database_url)
+    settings = ServerSettings(_env_file=None, use_fake_model=True, database_url=database_url)
     app = create_app(
         settings,
         agents=[ChatbotAgent()],

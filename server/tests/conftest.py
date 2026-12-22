@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Callable
 
 import pytest
 from agent_api.app import create_app
+from agent_api.core.settings import ServerSettings
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from langchain_core.language_models import BaseChatModel
@@ -20,7 +21,6 @@ from pydantic import BaseModel, ConfigDict
 
 from agent_service.agents.base import AgentGraph, BaseAgent, Checkpointer
 from agent_service.agents.chatbot import ChatbotAgent
-from agent_service.core.settings import Settings
 from agent_service.memory.users import UserRecord, UserRole
 
 BASE_URL = "http://testserver"
@@ -86,8 +86,8 @@ def tone_agent() -> BaseAgent:
 
 
 @pytest.fixture
-def settings(database_url: str) -> Settings:
-    return Settings(_env_file=None, use_fake_model=True, database_url=database_url)
+def settings(database_url: str) -> ServerSettings:
+    return ServerSettings(_env_file=None, use_fake_model=True, database_url=database_url)
 
 
 @pytest.fixture
@@ -96,7 +96,7 @@ def agents(interrupt_agent: BaseAgent, tone_agent: BaseAgent) -> list[BaseAgent]
 
 
 @pytest.fixture
-def app(settings: Settings, agents: list[BaseAgent]) -> FastAPI:
+def app(settings: ServerSettings, agents: list[BaseAgent]) -> FastAPI:
     return create_app(settings, agents=agents)
 
 
