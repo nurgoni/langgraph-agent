@@ -21,6 +21,7 @@ Keputusan kecil dan pelajaran harian tetap di [`.agents/memory.md`](../../.agent
 | [0005](0005-skill-format-and-sources.md) | Format skill `SKILL.md` dan sumber skill bertingkat | Accepted, sebagian digantikan 0006 | 2026-11-15 |
 | [0006](0006-data-catalog-semantic-layer.md) | Data catalog sebagai semantic layer terstruktur | Accepted | 2026-11-26 |
 | [0007](0007-code-as-action-execution.md) | Code-as-action: kernel per thread, akses data lewat service | Accepted | 2026-11-26 |
+| [0008](0008-server-package-and-layers.md) | Package `server/` (`agent_api`) terpisah, dengan layer dan registry eksplisit | Accepted | 2026-12-16 |
 
 ## Template
 

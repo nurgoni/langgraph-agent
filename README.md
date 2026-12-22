@@ -79,7 +79,7 @@ uv run python -m agent_service.run_migrate
 uv run python -m agent_service.manage create-user demo   # password ditanya dua kali
 
 # 4. Jalankan service (http://localhost:8080, docs di /docs)
-uv run python -m agent_service.run_service
+uv run python -m agent_api.run_service
 
 # 5. Jalankan UI di terminal lain (http://localhost:8501)
 uv run streamlit run src/agent_service/ui/app.py
@@ -91,18 +91,23 @@ error-nya menyebut perintah yang perlu dijalankan.
 UI hanya client: service (langkah 3) harus sudah berjalan di `AGENT_URL`. Jika belum, UI
 menampilkan pesan "Cannot reach the agent service at ..." saat pesan dikirim.
 
-**Extras.** Install dasar hanya berisi `schema` + `client` (pydantic, httpx). Komponen lain
-dipasang lewat extra:
+**Package dan extras.** Repo berisi dua package dalam satu uv workspace
+([ADR 0008](docs/adr/0008-server-package-and-layers.md)): library `agent-service` di root, dan
+server `agent-service-api` di `server/`. Semua perintah `uv` dijalankan dari root.
 
-| Extra | Untuk | Isi utama |
+| Package / extra | Untuk | Isi utama |
 |---|---|---|
-| (dasar) | `AgentClient` sebagai library | pydantic, httpx |
-| `service` | API FastAPI | fastapi, uvicorn, langgraph, langchain, Postgres (psycopg, SQLAlchemy, Alembic) |
-| `ui` | UI Streamlit | streamlit, pydantic-settings |
-| `evals` | Runner eval (`run_evals`) | pydantic-settings, pyyaml |
+| `agent-service` (dasar) | `AgentClient` sebagai library | pydantic, httpx |
+| `agent-service[service]` | Mesin agent | langgraph, langchain, Postgres (psycopg, SQLAlchemy, Alembic), argon2 |
+| `agent-service[analytics]` | Tool data source | sqlglot, pyarrow |
+| `agent-service[ui]` | UI Streamlit | streamlit, pydantic-settings |
+| `agent-service[evals]` | Runner eval (`run_evals`) | pydantic-settings, pyyaml |
+| `agent-service-api` | API FastAPI dan sandbox runner | fastapi, uvicorn, pyjwt, python-multipart + `agent-service[service,analytics]` |
 
-`uv sync` untuk development meng-install semuanya, karena grup `dev` mereferensikan
-`agent-service[service,ui]`. Untuk satu komponen saja: `uv sync --no-dev --extra service`.
+`uv sync` untuk development meng-install semuanya, karena grup `dev` mereferensikan semua extra
+library dan `agent-service-api`. Untuk satu komponen saja:
+`uv sync --no-dev --package agent-service-api` (server) atau
+`uv sync --no-dev --package agent-service --extra ui` (UI).
 
 UI meminta login dengan akun dari `manage create-user`. URL UI berisi `thread_id` dan `agent`,
 tanpa identitas user, jadi URL yang dibagikan hanya bisa dibuka oleh pemilik thread.
@@ -133,8 +138,8 @@ docker compose down              # hentikan (tambahkan -v untuk menghapus data P
   selesai. Isinya dibuat ulang setiap kali stack dinyalakan. Untuk API di host:
   `docker compose up demo-seed`, lalu isi `DEMO_SHOP_DATABASE_URL`/`DEMO_SENSORS_DATABASE_URL` di
   `.env` (lihat `.env.example`).
-- **Data catalog (F48):** `catalogs/<id>.yaml` dirujuk `catalog` di `datasources.yaml` dan di-mount
-  read-only ke container. Katalog divalidasi saat service start. Katalog yang tidak cocok dengan
+- **Data catalog (F48):** `server/config/catalogs/<id>.yaml` dirujuk `catalog` di
+  `server/config/datasources.yaml`, dan seluruh `server/config/` di-mount read-only ke container. Katalog divalidasi saat service start. Katalog yang tidak cocok dengan
   skema membuat data source itu unavailable (lihat `GET /datasources`), bukan menggagalkan service.
 - **Urutan start:** `postgres` (healthy) → `migrate` dan `demo-seed` (lalu selesai)
   → `agent-service` → `web` dan `ui`. Migrasi tidak dijalankan di lifespan, supaya beberapa replika tidak
@@ -178,7 +183,7 @@ menunjuk ke container itu sendiri.
 | `SANDBOX_TIMEOUT_SECONDS` | tidak | Batas waktu satu eksekusi kode, default `60`, maksimum `600` |
 | `AGENT_RECURSION_LIMIT` | tidak | Batas langkah graph per run, default `50` (±24 putaran tool), minimum `4`. Run yang melewatinya berhenti dengan pesan step limit |
 | `TOOL_MAX_CONSECUTIVE_ERRORS` | tidak | Kegagalan beruntun satu tool di satu giliran sebelum tool itu tidak dijalankan lagi, default `3` |
-| `DATA_SOURCES_FILE` | tidak | Registry data source read-only, default `datasources.yaml`. File tidak ada = tanpa data source. Setiap entri menyebut env var DSN-nya (`url_env`) |
+| `DATA_SOURCES_FILE` | tidak | Registry data source read-only, default `server/config/datasources.yaml` (relatif terhadap folder kerja, yaitu root repo). File tidak ada = tanpa data source. Setiap entri menyebut env var DSN-nya (`url_env`) |
 | `DEMO_SHOP_DATABASE_URL`, `DEMO_SENSORS_DATABASE_URL` | tidak | DSN dataset demo (user read-only). Compose mengisinya sendiri |
 | `SQL_MAX_ROWS`, `SQL_TIMEOUT_SECONDS` | tidak | Batas baris `run_sql` (default `10000`) dan `statement_timeout` per query (default `30` detik) |
 | `PROFILE_EXACT_MAX_ROWS` | tidak | Di atas perkiraan baris ini `profile_table` memakai sampel, default `1000000` |
@@ -300,7 +305,7 @@ hanya saat relevan ([ADR 0005](docs/adr/0005-skill-format-and-sources.md)). Skil
 ### Data source
 
 Data source adalah database analisa yang hanya dibaca (FR-51). Operator mendaftarkannya di
-`datasources.yaml` (`id`, `description`, `url_env`), dengan DSN di env var dan user database
+`server/config/datasources.yaml` (`id`, `description`, `url_env`), dengan DSN di env var dan user database
 read-only. Project memilihnya lewat `settings.data_source_ids`, dengan ID dari `GET /datasources`.
 
 - Tool `list_data_sources`, `search_schema`, `describe_table`, `profile_table`, dan `run_sql` hanya
@@ -438,7 +443,7 @@ docker compose up -d postgres # database untuk test (sekali per sesi kerja)
 uv run pytest                 # test (tanpa test integration)
 uv run pytest -m integration  # test e2e Docker Compose (butuh Docker)
 uv run alembic revision --autogenerate -m "add projects"   # migrasi baru dari memory/tables.py
-uv run python -m agent_service.export_contracts            # ekspor ulang contracts/ setelah ubah API
+uv run python -m agent_api.export_contracts                # ekspor ulang contracts/ setelah ubah API
 uv run python -m agent_service.run_evals evals/skills.yaml # eval dengan model asli (service berjalan)
 uv run ruff check . --fix     # lint
 uv run ruff format .          # format

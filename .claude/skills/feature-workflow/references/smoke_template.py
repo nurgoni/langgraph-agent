@@ -15,13 +15,13 @@ import uuid
 from typing import LiteralString
 
 import psycopg
+from agent_api.app import create_app
 from httpx import ASGITransport, AsyncClient
 from psycopg import sql
 
 from agent_service.core.settings import Settings
 from agent_service.memory.migrator import upgrade_database
 from agent_service.memory.users import UserRecord
-from agent_service.service.app import create_app
 
 SERVER_URL = "postgresql://agent:agent@127.0.0.1:5432/agent_service"
 REQUEST_TIMEOUT_SECONDS = 600

@@ -82,8 +82,8 @@ Mengikuti [Conventional Commits](https://www.conventionalcommits.org/), dalam ba
 
 ### Scope
 
-Sesuai layer: `core`, `llm`, `memory`, `schema`, `agents`, `service`, `client`, `ui`, `docker`, `ci`,
-`release`. Scope Fase 2: `harness`, `files`, `sandbox`, `datasource`, `knowledge`, `worker`,
+Sesuai layer: `core`, `llm`, `memory`, `schema`, `agents`, `server` (package `agent_api`; sebelum
+F51 bernama `service`), `client`, `ui`, `docker`, `ci`, `release`. Scope Fase 2: `harness`, `files`, `sandbox`, `datasource`, `knowledge`, `worker`,
 `evals`, `frontend`. Untuk perubahan di `.agents/memory.md` gunakan `memory-md` agar tidak tertukar dengan
 layer `memory`. Scope boleh dikosongkan untuk perubahan lintas layer (contoh `docs: ...`).
 
@@ -172,7 +172,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
    F08 · FR-7
 
    ## Cara Test
-   uv run pytest tests/service/test_streaming.py
+   uv run pytest server/tests/test_streaming.py
 
    ## Checklist (Definition of Done, AGENTS.md)
    - [ ] Prosedur 5 langkah + Review Mental Zen
@@ -199,13 +199,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 dengan kode.
 
 - **Ubah schema, ekspor ulang di commit yang sama.** Setiap perubahan di `schema/` atau route di
-  `service/` yang mengubah API wajib menyertakan hasil:
+  `server/src/agent_api/` yang mengubah API wajib menyertakan hasil:
 
   ```bash
-  uv run python -m agent_service.export_contracts
+  uv run python -m agent_api.export_contracts
   ```
 
-  Hook pre-commit `api-contracts`, test `tests/service/test_contracts.py`, dan langkah CI
+  Hook pre-commit `api-contracts`, test `server/tests/test_contracts.py`, dan langkah CI
   `export_contracts --check` gagal jika `contracts/` tidak sinkron.
 - **Generate ulang tipe frontend** di commit yang sama: `corepack pnpm generate:api`,
   dijalankan di `frontend/`. Hook pre-commit `frontend-check` dan langkah CI `pnpm check:api`
@@ -230,10 +230,10 @@ git switch develop && git pull
 git switch -c release/v0.1.0
 
 # 2. Bump versi dan changelog
-#    - pyproject.toml: version = "0.1.0"
+#    - pyproject.toml dan server/pyproject.toml: version = "0.1.0" (keduanya selalu sama)
 #    - CHANGELOG.md: pindahkan [Unreleased] ke [0.1.0] - YYYY-MM-DD
 #    - uv lock --offline, lalu ekspor ulang kontrak (info.version ikut versi package):
-#      uv run python -m agent_service.export_contracts
+#      uv run python -m agent_api.export_contracts
 git commit -am "chore(release): prepare v0.1.0"
 git push -u origin release/v0.1.0
 

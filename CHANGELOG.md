@@ -10,12 +10,18 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
 
 1. `uv sync` (extra baru `analytics`: sqlglot, pyarrow; dependency `python-dotenv`). Tanpa migrasi.
 2. Env var opsional: `AGENT_RECURSION_LIMIT` (default `50`), `TOOL_MAX_CONSECUTIVE_ERRORS` (`3`),
-   `DATA_SOURCES_FILE` (`datasources.yaml`), `SQL_MAX_ROWS` (`10000`), `SQL_TIMEOUT_SECONDS` (`30`),
+   `DATA_SOURCES_FILE` (`server/config/datasources.yaml`), `SQL_MAX_ROWS` (`10000`), `SQL_TIMEOUT_SECONDS` (`30`),
    `PROFILE_EXACT_MAX_ROWS` (`1000000`), dan DSN data source yang disebut di file registry.
 3. Docker Compose: `docker compose up -d --build`. Service baru `demo-seed` membuat database
    `demo_shop` dan `demo_sensors` serta user read-only `analyst_ro` di service `postgres`.
    Untuk API di host: `docker compose up demo-seed`, lalu isi `DEMO_SHOP_DATABASE_URL` dan
-   `DEMO_SENSORS_DATABASE_URL` di `.env`. Compose me-mount `catalogs/` (F48) ke agent-service.
+   `DEMO_SENSORS_DATABASE_URL` di `.env`. Compose me-mount `server/config/` (registry + katalog
+   F48) ke agent-service.
+4. **Package server terpisah (F51).** Jalankan `uv sync` sekali (workspace baru). Entrypoint HTTP
+   pindah: `python -m agent_api.run_service`, `python -m agent_api.export_contracts`, dan
+   `python -m agent_api.run_sandbox_runner` (sebelumnya `agent_service.*`). `run_migrate`,
+   `manage`, dan `run_evals` tetap di `agent_service`. Konfigurasi di `server/config/`, Dockerfile di
+   `server/docker/`. Kode yang meng-import `agent_service.service` harus memakai `agent_api`.
 
 ### Added
 
@@ -49,6 +55,13 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
 
 ### Changed
 
+- **Lapisan HTTP menjadi package `agent-service-api` (`agent_api`) di `server/`** (F51,
+  [ADR 0008](docs/adr/0008-server-package-and-layers.md)), dalam satu uv workspace dengan library
+  `agent-service`. Library tidak lagi bergantung pada FastAPI, uvicorn, PyJWT, dan
+  python-multipart, dan dijaga test agar tidak pernah meng-import `agent_api`. Hash password
+  pindah ke `agent_service.memory.passwords`. Image Python dibangun dari
+  `server/docker/Dockerfile` dengan context root, dan `.dockerignore` kini mengecualikan
+  `frontend/`. Kontrak API tidak berubah.
 - Run yang melewati `recursion_limit` kini dijawab `/invoke` dengan 500 berisi pesan step limit, dan
   `/stream` dengan frame `error` berisi pesan yang sama, bukan `"Internal server error"`.
 - `demo-seed` mengisi setiap dataset demo dalam satu transaksi (F48). `docker compose up` yang

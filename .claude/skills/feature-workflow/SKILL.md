@@ -39,14 +39,17 @@ buat database sementara (lihat `references/smoke_template.py`).
   Docstring `@tool` dan prompt berbahasa Inggris.
 - Edit besar lewat script Python di scratchpad atau tool Edit, bukan heredoc panjang (lihat
   memory.md § Pelajaran Lintas Fitur).
-- API berubah → `uv run python -m agent_service.export_contracts`.
+- API berubah → `uv run python -m agent_api.export_contracts`.
+- Kode HTTP (route, auth, streaming, runner) ada di `server/src/agent_api/`, dan test-nya di
+  `server/tests/`. Library `src/agent_service/` tidak boleh meng-import `agent_api`.
 - Migrasi baru → revisi Alembic + `expected_heads()` doctest + `KEPT_TABLES` jika ada tabel
   migrasi baru.
 
 ## 4. Test
 
-- Mirror `src/`. DB lewat fixture `database_url`, LLM lewat `FakeModel`, endpoint lewat
-  `ASGITransport` + lifespan (`tests/service/conftest.py`). Tanpa network.
+- Mirror package: `tests/` untuk library, `server/tests/` untuk server. DB lewat fixture
+  `database_url` (`conftest.py` root), LLM lewat `FakeModel`, endpoint lewat `ASGITransport` +
+  lifespan (`server/tests/conftest.py`). Tanpa network.
 - Acceptance criteria ROADMAP masing-masing punya test yang menyebutnya.
 - Isolasi data (NFR-9) dites per resource baru: user lain → 404.
 
@@ -56,13 +59,13 @@ Jalankan berurutan. Semua harus hijau sebelum lanjut:
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run pyrefly check \
-  && uv run python -m agent_service.export_contracts --check && uv run pytest -q
+  && uv run python -m agent_api.export_contracts --check && uv run pytest -q
 ```
 
 - **Mutation check** untuk logika inti (otorisasi, isolasi, idempotensi, wiring): patahkan satu
   baris lewat Edit atau `sed`, jalankan test terkait, pastikan gagal, lalu kembalikan dan buktikan
   baris aslinya kembali (`grep -c`). Jangan saat e2e Docker sedang build.
-- **E2E Docker** di background: `uv run pytest -q -m integration tests/integration`. Tambah test
+- **E2E Docker** di background: `uv run pytest -q -m integration server/tests/integration`. Tambah test
   e2e jika fitur menyentuh migrasi, image, atau CLI.
 - **Smoke test model asli** jika fitur menyentuh perilaku model: salin
   `references/smoke_template.py` ke scratchpad, sesuaikan skenarionya, dan jalankan di database

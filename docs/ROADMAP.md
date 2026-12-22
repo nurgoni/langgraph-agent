@@ -65,6 +65,8 @@ Status: `todo` → `in-progress` → `done`. Perbarui kolom ini di PR yang menye
 | F48 | Data catalog | M8 | done |
 | F49 | Kernel per thread | M8 | todo |
 | F50 | Plan & verify | M8 | todo |
+| F51 | Server package split | M8 | done |
+| F52 | Server layers & registries | M8 | todo |
 
 ## Milestone & Rilis
 
@@ -78,7 +80,7 @@ Status: `todo` → `in-progress` → `done`. Perbarui kolom ini di PR yang menye
 | M5: Harness Core | F26–F31 | `v0.5.0` | dirilis 2026-11-17 | Project, prompt dirakit per giliran, skill built-in, context management, memory, eval |
 | M6: Frontend | F32–F34 | `v0.6.0` | dirilis 2026-11-18 | **Demo showcase:** chat React bergaya Claude dengan Projects |
 | M7: Files & Execution | F35–F38 | `v0.7.0` | dirilis 2026-11-18 | Artifact, workspace, sandbox, panel artifact |
-| M8: Analytics Core | F47, F39, F48, F49, F50, F40 | `v0.8.0` | **berikutnya** | Agent analisa data dari primitif generik: eksplorasi data, katalog, kernel per thread, rencana dan verifikasi, eval lintas dataset |
+| M8: Analytics Core | F47, F39, F48, F51, F52, F49, F50, F40 | `v0.8.0` | **berikutnya** | Agent analisa data dari primitif generik: eksplorasi data, katalog, kernel per thread, rencana dan verifikasi, eval lintas dataset |
 | M9: Scheduled Analytics | F41, F42 | `v0.9.0` | todo | Job terjadwal → thread berisi laporan PDF |
 | M10: Knowledge | F43–F45 | `v0.10.0` | todo | RAG per Project dengan ingestion |
 | M11: Interop | F46 | `v0.11.0` | todo | Endpoint OpenAI-compatible |
@@ -137,9 +139,12 @@ Prasyarat tambahan yang tidak terlihat di graph:
 
 **Urutan eksekusi yang disarankan (satu developer):**
 F21 → F22 → F23 → F24 → F25 → *rilis v0.4.0* → F26 → F27 → F28 → F29 → F30 → F31 → *rilis v0.5.0* →
-F32 → F33 → F34 → *rilis v0.6.0* → F35 → F36 → F37 → F38 → *rilis v0.7.0* → F47 → F39 → F48 → F49 →
-F50 → F40 → *rilis v0.8.0* → F41 → F42 → *rilis v0.9.0* → F43 → F44 → F45 → *rilis v0.10.0* → F46 →
-*rilis v0.11.0*
+F32 → F33 → F34 → *rilis v0.6.0* → F35 → F36 → F37 → F38 → *rilis v0.7.0* → F47 → F39 → F48 → F51 →
+F52 → F49 → F50 → F40 → *rilis v0.8.0* → F41 → F42 → *rilis v0.9.0* → F43 → F44 → F45 →
+*rilis v0.10.0* → F46 → *rilis v0.11.0*
+
+F51 dan F52 (refactor, [ADR 0008](adr/0008-server-package-and-layers.md)) disisipkan sebelum F49,
+karena F49 banyak mengubah sandbox runner yang ikut pindah ke `server/`.
 
 **Bisa dikerjakan paralel:**
 - F21 ∥ F22 ∥ F23.
@@ -1810,7 +1815,7 @@ Coverage diukur dengan eval lintas dataset (F40), bukan dengan jumlah fungsi.
   baru.
 - Fitur yang menambah tool juga menambah kasus eval untuk tool itu.
 
-Urutan: F47 → F39 → F48 → F49 → F50 → F40.
+Urutan: F47 → F39 → F48 → F51 → F52 → F49 → F50 → F40.
 
 ### F47: Step budget & retry guard
 
@@ -2047,6 +2052,98 @@ Urutan: F47 → F39 → F48 → F49 → F50 → F40.
   - [x] `FakeModel` memanggil `get_metric` dan menerima definisinya:
         `tests/agents/tools/test_data_catalog.py::test_fake_model_calls_get_metric_and_receives_its_definition`.
 - **Squash title:** `feat(datasource): add data catalog as semantic layer (F48)`
+
+### F51: Server package split
+
+- **Branch:** `feature/F51-server-package`
+- **FR:** – (refactor), [ADR 0008](adr/0008-server-package-and-layers.md)
+- **Langkah 1 (keputusan user, 2026-12-16):** library tetap `src/agent_service/` di root, lapisan
+  HTTP menjadi package `agent_api` di `server/`, sandbox runner ikut pindah, dan registry ditulis
+  sebagai fungsi eksplisit (dikerjakan di F52). Kode Python ditulis ulang sendiri oleh user dari
+  panduan agent. Agent menyiapkan tooling, konfigurasi, dan dokumen.
+- **Isi (mekanis, tanpa perubahan desain):**
+  - uv workspace: root = library `agent-service` + workspace, `server/` = `agent-service-api`.
+    FastAPI, uvicorn, PyJWT, dan python-multipart hanya dependency `server`.
+  - `src/agent_service/service/` → `server/src/agent_api/` dengan isi folder yang sama, ditambah
+    `run_service.py`, `export_contracts.py`, `run_sandbox_runner.py`, dan `sandbox/runner.py`
+    (menjadi `agent_api/sandbox_runner.py`). Import `agent_service.service` → `agent_api`.
+  - Test yang memakai app pindah ke `server/tests/`. `tests/conftest.py` → `conftest.py` di root.
+  - `docker/` → `server/docker/`, `datasources.yaml` + `catalogs/` → `server/config/`.
+  - `hash_password` dan `verify_password` pindah ke `agent_service/memory/passwords.py`, supaya
+    `manage.py` (library) tidak meng-import `agent_api`. Test layering baru: library tidak pernah
+    meng-import `agent_api`.
+- **Rencana commit:**
+  1. `build: split the http layer into the agent-api workspace package` (tooling + semua
+     perpindahan + import)
+  2. `refactor: move password hashing into the library` (+ test layering)
+  3. `docs: describe the server package layout`
+- **Penyesuaian saat implementasi:**
+  - Commit 1 dan 2 digabung menjadi satu commit. Perubahan hash password di `auth.py` dan
+    `test_auth.py` tercampur di file yang di-rename, dan versi tengah (pindah file tanpa
+    `memory/passwords.py`) tidak lolos hook.
+  - Perpindahan import mekanis memakai script sekali pakai (di luar repo), dan perubahan yang
+    bermakna ditulis tangan oleh user.
+  - Ada tambahan di luar rencana:
+    - `tests/test_smoke.py` tidak lagi memuat subpackage `service`.
+    - `tests/harness/tools/test_files.py` memeriksa `additional_kwargs["artifacts"]` langsung,
+      tanpa converter server.
+    - Test NFR-10 pindah ke `server/tests/` dan memeriksa seluruh `agent_api` ditambah layer
+      library yang dijalankan proses service.
+  - `tests/test_manage.py` memverifikasi hash dengan `verify_password` (library), bukan login lewat
+    `Authenticator` (server). Login tetap dites di `server/tests/test_auth.py`.
+- **Acceptance criteria:**
+  - [x] `ruff`, `pyrefly`, dan `pytest` hijau (1326 passed). `export_contracts --check` tidak
+        berubah (kontrak API identik).
+  - [x] `src/agent_service/` tidak meng-import `fastapi`, `starlette`, `jwt`, `uvicorn`, atau
+        `agent_api` (`tests/test_package_boundary.py`).
+  - [x] E2E Compose hijau dengan image dari `server/docker/Dockerfile` (22/22, 53 detik).
+- **Squash title:** `build: split the http layer into the agent-api package (F51)`
+
+### F52: Server layers & registries
+
+- **Branch:** `feature/F52-server-layers`
+- **FR:** – (refactor), [ADR 0008](adr/0008-server-package-and-layers.md)
+- **Langkah 1 (keputusan user, 2026-12-16):** pola order-system phase 02–03, registry dibuat oleh
+  fungsi dan didaftarkan eksplisit, bentuk error tetap `{"detail": str}`, dan `Settings` dipecah
+  menjadi `ServerSettings`.
+- **Struktur target:**
+
+  ```text
+  server/src/agent_api/
+  ├── main.py  lifespan.py  container.py
+  ├── core/       registry.py, errors.py, security.py, settings.py (ServerSettings)
+  ├── api/        deps.py (satu-satunya pembaca app.state), routes/
+  ├── services/   run_input, thread_access, streaming, threads, projects, artifacts, tracing,
+  │               converters
+  ├── providers/  search.py, sandbox.py, artifact_store.py (registry per jenis)
+  ├── contracts.py  run_service.py  export_contracts.py
+  └── sandbox_runner/  main.py, settings.py, run.py
+  ```
+
+- **Catatan desain:**
+  - `AppContainer` (frozen dataclass) hanya berisi objek scope process. `build_container` tidak
+    meng-import FastAPI, jadi bisa dipakai test tanpa server.
+  - `Registry[T]` menyimpan factory `ServerSettings → AsyncContextManager[T]`. Duplikat, key asing,
+    dan registrasi setelah `freeze()` menjadi error yang menyebut key yang tersedia. Resolve hanya di
+    `build_container`.
+  - `ServerSettings(Settings)`: field yang hanya dibaca `agent_api` pindah dari `Settings`
+    library. Daftar final ditentukan dari pemakaian field di kode saat F52 dimulai.
+  - Nama class (`ProjectService`, `ThreadRepository`, ...) tidak diubah.
+- **Rencana commit:**
+  1. `feat(server): add ServerSettings for http-only configuration`
+  2. `refactor(server): add a generic registry and provider registries`
+  3. `refactor(server): assemble the app in a composition root container`
+  4. `refactor(server): read app state only through the container dependency`
+  5. `refactor(server): split agent_api into api, services, core and runner packages`
+  6. `test(server): enforce server layer rules`
+  7. `docs: describe agent_api layers and registries`
+- **Acceptance criteria:**
+  - [ ] `app.state` hanya disentuh `lifespan.py` dan `api/deps.py` (dites).
+  - [ ] `services/` tidak meng-import `fastapi`/`starlette`, `api/` tidak meng-import
+        `providers/`, dan `resolve()` hanya dipanggil di `container.py` (dites).
+  - [ ] Registry: duplikat ditolak, `freeze` menolak registrasi, key asing menyebut daftar key.
+  - [ ] Kontrak API identik (`export_contracts --check`), dan e2e Compose hijau.
+- **Squash title:** `refactor(server): add container, registries and layers to agent-api (F52)`
 
 ### F49: Kernel per thread
 
