@@ -104,7 +104,7 @@ MIN_TOOL_MAX_CONSECUTIVE_ERRORS: Final = 1
 
 # Data source read-only (FR-51, F39). Registry di file YAML; file yang tidak ada berarti tanpa
 # data source. DSN tidak pernah ditulis di file, hanya nama env var-nya.
-DEFAULT_DATA_SOURCES_FILE: Final = Path("datasources.yaml")
+DEFAULT_DATA_SOURCES_FILE: Final = Path("server/config/datasources.yaml")
 # ID data source di registry dan argumen tool. `schema/datasources.py` punya salinan yang sama
 # (schema hanya bergantung pada pydantic), dan test menjaga keduanya tetap sama.
 DATA_SOURCE_ID_PATTERN: Final = r"^[a-z0-9]+([_-][a-z0-9]+)*$"

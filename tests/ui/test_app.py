@@ -235,7 +235,7 @@ def test_unreachable_service_shows_how_to_start_it(clients: list[AgentClient]) -
 
     message = app.error[0].value
     assert "Cannot reach the agent service at http://localhost:8080" in message
-    assert "agent_service.run_service" in message
+    assert "agent_api.run_service" in message
     assert session_of(app).messages == []
 
 

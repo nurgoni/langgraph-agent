@@ -7,8 +7,8 @@ import pytest
 
 from agent_service import manage
 from agent_service.memory.database import DatabaseEngineProvider
+from agent_service.memory.passwords import verify_password
 from agent_service.memory.users import UserRecord, UserRepository
-from agent_service.service.auth import Authenticator
 
 PASSWORD = "correct-horse"
 
@@ -38,7 +38,7 @@ def find_user(database_url: str, username: str) -> UserRecord | None:
 
 
 def test_create_user_from_stdin_can_log_in(
-    monkeypatch: pytest.MonkeyPatch, database_url: str, test_jwt_secret: str
+    monkeypatch: pytest.MonkeyPatch, database_url: str
 ) -> None:
     stdin_password(monkeypatch, PASSWORD)
 
@@ -48,14 +48,7 @@ def test_create_user_from_stdin_can_log_in(
     assert exit_code == manage.EXIT_OK
     assert user is not None
     assert user.role == "user"
-    assert user.password_hash.startswith("$argon2id$")
-
-    async def log_in() -> str:
-        async with DatabaseEngineProvider(database_url) as engine:
-            authenticator = Authenticator(UserRepository(engine), test_jwt_secret, 60)
-            return (await authenticator.login("alice", PASSWORD)).user_id
-
-    assert asyncio.run(log_in(), loop_factory=asyncio.SelectorEventLoop) == user.user_id
+    assert verify_password(user.password_hash, PASSWORD)
 
 
 def test_service_role_account(monkeypatch: pytest.MonkeyPatch, database_url: str) -> None:

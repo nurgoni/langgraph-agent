@@ -21,6 +21,7 @@ from agent_service.core.logging_config import configure_logging
 from agent_service.core.settings import Settings
 from agent_service.memory.database import DatabaseEngineProvider
 from agent_service.memory.migrator import ensure_database_migrated
+from agent_service.memory.passwords import hash_password
 from agent_service.memory.users import (
     DEFAULT_ROLE,
     USER_ROLES,
@@ -30,7 +31,6 @@ from agent_service.memory.users import (
     UserRole,
 )
 from agent_service.schema.auth import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, Username
-from agent_service.service.auth import hash_password
 
 logger = logging.getLogger(__name__)
 

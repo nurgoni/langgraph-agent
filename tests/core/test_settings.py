@@ -314,7 +314,7 @@ def test_data_source_settings_have_defaults_and_read_env(monkeypatch: pytest.Mon
     )
     configured = Settings(_env_file=None, use_fake_model=True)
 
-    assert default.data_sources_file == Path("datasources.yaml")
+    assert default.data_sources_file == Path("server/config/datasources.yaml")
     assert (default.sql_max_rows, default.sql_timeout_seconds) == (10_000, 30)
     assert default.profile_exact_max_rows == 1_000_000
     assert configured.data_sources_file == Path("config/sources.yaml")

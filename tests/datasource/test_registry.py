@@ -16,7 +16,7 @@ from agent_service.datasource.registry import (
     load_entries,
 )
 
-REPO_REGISTRY = Path(__file__).resolve().parents[2] / "datasources.yaml"
+REPO_REGISTRY = Path(__file__).resolve().parents[2] / "server" / "config" / "datasources.yaml"
 # Port 1 di loopback: koneksi langsung ditolak, tanpa menunggu timeout.
 UNREACHABLE_URL = "postgresql://nobody:nothing@127.0.0.1:1/none"
 

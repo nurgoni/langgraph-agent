@@ -17,13 +17,13 @@ from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import Field
 
 from agent_service.agents.tool_calling import ToolCallingAgent
+from agent_service.core.constants import ARTIFACTS_KWARG
 from agent_service.files.workspace import InMemoryWorkspace
 from agent_service.harness.context import ContextBuilder
 from agent_service.harness.runtime import HarnessContext
 from agent_service.harness.workspace import WorkspaceToolkit
 from agent_service.llm.fake import FakeModel
 from agent_service.memory.artifacts import ArtifactRecord
-from agent_service.service.converters import langchain_to_chat_message
 
 MAX_TOKENS = 100
 MAX_CHARS = MAX_TOKENS * 4
@@ -186,8 +186,8 @@ async def test_shared_file_becomes_an_artifact_on_the_tool_message() -> None:
 
     assert publisher.published == [("u1", "t1", "summary.md", b"# Q3")]
     assert message.content == "Shared reports/summary.md with the user as summary.md."
-    artifact = langchain_to_chat_message(message).artifacts[0]
-    assert (artifact.id, artifact.name, artifact.size) == ("a1", "summary.md", 4)
+    [artifact] = message.additional_kwargs[ARTIFACTS_KWARG]
+    assert (artifact["id"], artifact["name"], artifact["size"]) == ("a1", "summary.md", 4)
 
 
 async def test_tools_explain_when_the_run_has_no_workspace() -> None:

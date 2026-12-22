@@ -11,7 +11,7 @@ DATASOURCE_DIR = Path(agent_service.datasource.__file__).parent
 FORBIDDEN_PREFIXES = (
     "agent_service.agents",
     "agent_service.harness",
-    "agent_service.service",
+    "agent_api",
     "agent_service.schema",
     "agent_service.client",
     "agent_service.ui",

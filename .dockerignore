@@ -1,4 +1,6 @@
-# Hanya pyproject.toml, uv.lock, README.md, dan src/ yang dibutuhkan image.
+# Build context image Python = root repo (ADR 0008). Image hanya butuh pyproject.toml, uv.lock,
+# README.md, src/, server/pyproject.toml, dan server/src/. Sisanya dikecualikan supaya tidak ikut
+# terkirim ke Docker daemon (terutama frontend/node_modules).
 .git
 .github
 .venv
@@ -14,6 +16,14 @@
 htmlcov
 agent-service-toolkit
 tests
+server/tests
+server/config
+server/docker
+frontend
+contracts
+evals
+eval-reports
+data
 docs
 .agents
 .claude

@@ -13,6 +13,12 @@ resolution-markers = [
 [options]
 exclude-newer = "2026-10-18T00:00:00Z"
 
+[manifest]
+members = [
+    "agent-service",
+    "agent-service-api",
+]
+
 [[package]]
 name = "agent-service"
 version = "0.7.0"
@@ -34,7 +40,6 @@ evals = [
 service = [
     { name = "alembic" },
     { name = "argon2-cffi" },
-    { name = "fastapi" },
     { name = "langchain-core" },
     { name = "langchain-openai" },
     { name = "langgraph" },
@@ -43,12 +48,9 @@ service = [
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg-pool" },
     { name = "pydantic-settings" },
-    { name = "pyjwt" },
     { name = "python-dotenv" },
-    { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
-    { name = "uvicorn" },
 ]
 ui = [
     { name = "pydantic-settings" },
@@ -58,6 +60,7 @@ ui = [
 [package.dev-dependencies]
 dev = [
     { name = "agent-service", extra = ["analytics", "evals", "service", "ui"] },
+    { name = "agent-service-api" },
     { name = "pre-commit" },
     { name = "pyrefly" },
     { name = "pytest" },
@@ -71,7 +74,6 @@ dev = [
 requires-dist = [
     { name = "alembic", marker = "extra == 'service'", specifier = "~=1.20" },
     { name = "argon2-cffi", marker = "extra == 'service'", specifier = "~=25.1" },
-    { name = "fastapi", marker = "extra == 'service'", specifier = "~=0.143" },
     { name = "httpx", specifier = "~=0.28" },
     { name = "langchain-core", marker = "extra == 'service'", specifier = "~=1.6" },
     { name = "langchain-openai", marker = "extra == 'service'", specifier = "~=1.7" },
@@ -85,21 +87,19 @@ requires-dist = [
     { name = "pydantic-settings", marker = "extra == 'evals'", specifier = "~=2.16" },
     { name = "pydantic-settings", marker = "extra == 'service'", specifier = "~=2.16" },
     { name = "pydantic-settings", marker = "extra == 'ui'", specifier = "~=2.16" },
-    { name = "pyjwt", marker = "extra == 'service'", specifier = "~=2.15" },
     { name = "python-dotenv", marker = "extra == 'service'", specifier = "~=1.2" },
-    { name = "python-multipart", marker = "extra == 'service'", specifier = "~=0.0.32" },
     { name = "pyyaml", marker = "extra == 'evals'", specifier = "~=6.0" },
     { name = "pyyaml", marker = "extra == 'service'", specifier = "~=6.0" },
     { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'service'", specifier = "~=2.1" },
     { name = "sqlglot", marker = "extra == 'analytics'", specifier = "~=30.23" },
     { name = "streamlit", marker = "extra == 'ui'", specifier = "~=1.66" },
-    { name = "uvicorn", marker = "extra == 'service'", specifier = "~=0.54" },
 ]
 provides-extras = ["service", "ui", "evals", "analytics"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "agent-service", extras = ["service", "ui", "evals", "analytics"] },
+    { name = "agent-service-api", editable = "server" },
     { name = "pre-commit", specifier = "~=4.7.0" },
     { name = "pyrefly", specifier = "~=1.4.0" },
     { name = "pytest", specifier = "~=8.4.2" },
@@ -107,6 +107,27 @@ dev = [
     { name = "pytest-cov", specifier = "~=7.1.0" },
     { name = "ruff", specifier = "~=0.17.1" },
     { name = "types-pyyaml", specifier = "~=6.0.12" },
+]
+
+[[package]]
+name = "agent-service-api"
+version = "0.7.0"
+source = { editable = "server" }
+dependencies = [
+    { name = "agent-service", extra = ["analytics", "service"] },
+    { name = "fastapi" },
+    { name = "pyjwt" },
+    { name = "python-multipart" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agent-service", extras = ["service", "analytics"], editable = "." },
+    { name = "fastapi", specifier = "~=0.143" },
+    { name = "pyjwt", specifier = "~=2.15" },
+    { name = "python-multipart", specifier = "~=0.0.32" },
+    { name = "uvicorn", specifier = "~=0.54" },
 ]
 
 [[package]]

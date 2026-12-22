@@ -26,7 +26,7 @@ from agent_service.harness.runtime import HarnessContext
 from agent_service.llm.fake import FakeModel
 from agent_service.memory.artifacts import ArtifactRecord
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+CONFIG_DIR = Path(__file__).resolve().parents[3] / "server" / "config"
 MAX_ROWS = 50
 WORKSPACE_MAX_BYTES = 5_000_000
 EMAIL_DOMAIN = "@example.com"
@@ -52,8 +52,8 @@ async def registry(demo_database_urls: dict[str, str]) -> AsyncIterator[DataSour
         env_file=None,
     )
     plain = DataSourceEntry(id="plain", description="No catalog", url_env="DEMO_SHOP_DATABASE_URL")
-    entries = [*load_entries(REPO_ROOT / "datasources.yaml"), plain]
-    opened = DataSourceRegistry(entries, env, timeout_seconds=10, base_dir=REPO_ROOT)
+    entries = [*load_entries(CONFIG_DIR / "datasources.yaml"), plain]
+    opened = DataSourceRegistry(entries, env, timeout_seconds=10, base_dir=CONFIG_DIR)
     await opened.open()
     yield opened
     await opened.close()

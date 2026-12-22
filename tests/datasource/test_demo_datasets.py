@@ -11,7 +11,9 @@ import psycopg
 import pytest
 import yaml
 
-ANSWER_KEY = Path(__file__).resolve().parents[2] / "docker" / "demo" / "planted_patterns.yaml"
+ANSWER_KEY = (
+    Path(__file__).resolve().parents[2] / "server" / "docker" / "demo" / "planted_patterns.yaml"
+)
 
 
 def planted_patterns() -> list[tuple[str, dict[str, Any]]]:  # Any: isi YAML bebas

@@ -30,7 +30,7 @@ CHAT_INPUT_PLACEHOLDER: Final = "Type a message…"
 SERVICE_ERROR_TEMPLATE: Final = "Agent service error: {error}"
 UNREACHABLE_TEMPLATE: Final = (
     "Cannot reach the agent service at {url}. Start it with "
-    "`uv run python -m agent_service.run_service`, or set AGENT_URL to the running service."
+    "`uv run python -m agent_api.run_service`, or set AGENT_URL to the running service."
 )
 THREAD_NOT_FOUND_TEMPLATE: Final = "Conversation {thread_id} was not found. Starting a new chat."
 HTTP_NOT_FOUND: Final = 404

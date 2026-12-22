@@ -1,0 +1,25 @@
+[project]
+name = "agent-service-api"
+# Versi selalu sama dengan library di root (pyproject.toml); di-bump bersama saat rilis.
+version = "0.7.0"
+description = "HTTP layer of the agent service: FastAPI app and sandbox runner"
+authors = [{ name = "nurgoni" }]
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "agent-service[service,analytics]",
+    "fastapi~=0.143",
+    "pyjwt~=2.15",
+    # Upload multipart `POST /artifacts` (F35).
+    "python-multipart~=0.0.32",
+    "uvicorn~=0.54",
+]
+
+[tool.uv.sources]
+agent-service = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_api"]
