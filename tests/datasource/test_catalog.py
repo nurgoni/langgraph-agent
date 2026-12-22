@@ -11,7 +11,7 @@ from agent_service.datasource.inspector import SchemaSnapshot
 from agent_service.datasource.model import InvalidCatalogError, MetricNotFoundError
 from agent_service.datasource.registry import DataSourceRegistry, load_entries
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_DIR = Path(__file__).resolve().parents[2] / "server" / "config"
 SNAPSHOT = SchemaSnapshot(
     {
         "public.orders": ("order_id", "customer_id", "status", "placed_at"),
@@ -144,8 +144,8 @@ async def test_repo_catalogs_match_both_demo_databases(demo_database_urls: dict[
         },
         env_file=None,
     )
-    entries = load_entries(REPO_ROOT / "datasources.yaml")
-    registry = DataSourceRegistry(entries, env, timeout_seconds=10, base_dir=REPO_ROOT)
+    entries = load_entries(CONFIG_DIR / "datasources.yaml")
+    registry = DataSourceRegistry(entries, env, timeout_seconds=10, base_dir=CONFIG_DIR)
 
     await registry.open()
     try:

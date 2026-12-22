@@ -29,6 +29,7 @@ Streamlit.
 | Client | httpx (sync + async) |
 | UI | Streamlit. **Mulai F32:** frontend React + TypeScript di `frontend/` ([ADR 0003](docs/adr/0003-frontend-stack.md)), Streamlit menjadi dev console |
 | Tooling | uv, ruff, pyrefly, pytest, pre-commit |
+| Packaging | uv workspace: library `agent_service` di root + server `agent_api` di `server/` ([ADR 0008](docs/adr/0008-server-package-and-layers.md)). Satu `uv.lock`, semua perintah dijalankan dari root |
 
 Arah Fase 2 (M4–M11) ada di [docs/ROADMAP.md](docs/ROADMAP.md) dan keputusan besarnya di
 [docs/adr/](docs/adr/README.md).
@@ -38,7 +39,7 @@ Arah Fase 2 (M4–M11) ada di [docs/ROADMAP.md](docs/ROADMAP.md) dan keputusan b
 ```bash
 uv sync                                   # install dependency (termasuk dev)
 uv run pytest                             # semua test
-uv run pytest --cov=src --cov-report=term # test + coverage
+uv run pytest --cov --cov-report=term     # test + coverage (agent_service + agent_api)
 uv run ruff check . --fix                 # lint
 uv run ruff format .                      # format
 uv run pyrefly check                      # type check
@@ -46,9 +47,9 @@ docker compose up -d postgres             # database untuk dev dan test
 docker compose up demo-seed               # dataset demo data source (F39), user read-only
 uv run python -m agent_service.run_migrate   # migrasi skema (Alembic + checkpointer)
 uv run python -m agent_service.manage create-user demo   # buat akun login
-uv run python -m agent_service.export_contracts          # ekspor ulang contracts/ (FR-35)
+uv run python -m agent_api.export_contracts              # ekspor ulang contracts/ (FR-35)
 uv run python -m agent_service.run_evals evals/skills.yaml   # eval agent lewat API (FR-41)
-uv run python -m agent_service.run_service   # jalankan API di :8080
+uv run python -m agent_api.run_service       # jalankan API di :8080
 docker compose up -d --build sandbox-runner   # sandbox kode (F37); runner hanya jalan di container
 uv run streamlit run src/agent_service/ui/app.py  # jalankan dev console Streamlit di :8501
 cd frontend                                # perintah frontend dijalankan dari sini (corepack
@@ -67,16 +68,22 @@ Sebelum menyatakan pekerjaan selesai, jalankan: `ruff check`, `ruff format --che
 ## Struktur Folder Target
 
 ```text
-src/agent_service/
+src/agent_service/   # LIBRARY (mesin agent, tanpa FastAPI)
 ├── core/      # Settings, logging, konstanta global
 ├── llm/       # ModelFactory, FakeModel
 ├── agents/    # BaseAgent, AgentRegistry, implementasi agent, tools
 ├── memory/    # Engine Postgres, migrasi Alembic, CheckpointerProvider, repository tabel
 ├── schema/    # Pydantic model untuk API (TANPA dependency UI)
-├── service/   # FastAPI app, router, StreamService, auth
 ├── client/    # AgentClient
 └── ui/        # Streamlit app dan komponen view
-tests/         # mirror struktur src/
+tests/         # test library, mirror struktur src/agent_service/
+conftest.py    # fixture bersama untuk tests/ dan server/tests/
+
+server/              # SERVER (lapisan HTTP, F51, ADR 0008)
+├── src/agent_api/   # FastAPI app, router, StreamService, auth, sandbox runner
+├── tests/           # test yang menjalankan app/runner, mirror src/agent_api/ (+ integration/)
+├── config/          # datasources.yaml, catalogs/ (konfigurasi operator, di-mount ke container)
+└── docker/          # Dockerfile, sandbox.Dockerfile, demo/
 ```
 
 **Tambahan Fase 2** (dibuat oleh fitur di kolom kanan, bukan sebelumnya):
@@ -95,7 +102,7 @@ src/agent_service/
 frontend/        # React + TypeScript (Vite, shadcn/ui, assistant-ui)           F32
 contracts/       # openapi.json, stream-event.schema.json (hasil generate)      F25
 evals/           # dataset eval (YAML)                                          F31
-catalogs/        # data catalog YAML per data source (semantic layer)           F48
+server/config/catalogs/  # data catalog YAML per data source (semantic layer)   F48
 ```
 
 ### Batas dependensi antar layer
@@ -103,35 +110,39 @@ catalogs/        # data catalog YAML per data source (semantic layer)           
 Panah berarti "boleh import". Import ke arah sebaliknya **dilarang**.
 
 ```text
+agent_api (server) ──► agent_service (library)     tidak pernah sebaliknya
 ui ──► client ──► schema
-service ──► agents ──► llm ──► core
-service ──► memory ──► core
-service ──► schema
+agent_api ──► agents ──► llm ──► core
+agent_api ──► memory ──► core
+agent_api ──► schema
 ```
 
+- **Library tidak pernah meng-import `agent_api`**, `fastapi`, `starlette`, `jwt`, `uvicorn`,
+  atau multipart. Dijaga `tests/test_package_boundary.py`.
 - `schema/` hanya boleh bergantung pada `pydantic` dan standard library. Tidak boleh import
   `streamlit`, `fastapi`, atau `langgraph`.
-- `client/` dan `ui/` tidak boleh import `agents/`, `service/`, atau `llm/`. Keduanya bicara ke
+- `client/` dan `ui/` tidak boleh import `agents/`, `agent_api`, atau `llm/`. Keduanya bicara ke
   service hanya lewat HTTP.
+- Test yang menjalankan app FastAPI atau sandbox runner ada di `server/tests/`, bukan `tests/`.
 
 **Batas layer Fase 2:**
 
 ```text
-service ──► agents ──► harness ──► llm, memory, files, sandbox ──► core
+agent_api ──► agents ──► harness ──► llm, memory, files, sandbox ──► core
 agents ──► datasource, knowledge ──► memory ──► core
 worker ──► client (menjalankan agent lewat HTTP), knowledge, memory
 evals ──► client
 frontend ──► contracts (tipe hasil generate), lewat HTTP saja
 ```
 
-- `harness/` tidak boleh import `agents/` atau `service/`. Agent memakai harness lewat komposisi
+- `harness/` tidak boleh import `agents/` atau `agent_api`. Agent memakai harness lewat komposisi
   ([ADR 0002](docs/adr/0002-own-harness.md)).
 - Kode buatan model **tidak pernah** dijalankan di proses service (`exec`, `eval`, subprocess).
   Semua eksekusi lewat `sandbox/` (NFR-10). Sandbox tidak pernah menerima kredensial database:
   data masuk lewat `run_sql` di service lalu workspace ([ADR 0007](docs/adr/0007-code-as-action-execution.md)).
 - Kemampuan analitik dibangun dari **primitif generik + pengetahuan + loop kerja**, bukan satu
   fungsi per skenario. Tidak ada nama domain di tool, prompt agent, atau skill (NFR-13). Pengetahuan
-  data ada di `catalogs/`, dan pengetahuan metode ada di skill
+  data ada di `server/config/catalogs/`, dan pengetahuan metode ada di skill
   ([ADR 0006](docs/adr/0006-data-catalog-semantic-layer.md)).
 - `frontend/src/components/ui/` adalah salinan vendor shadcn/ui dan tidak diedit. Komponen
   aplikasi hanya menyusun komponen vendor ([ADR 0003](docs/adr/0003-frontend-stack.md)).
@@ -272,7 +283,10 @@ saling mengoper argumen yang sama (`settings`, `model`, `checkpointer`), satukan
 
 ## Testing
 
-- Setiap class publik punya test di `tests/` dengan struktur yang mirror `src/`.
+- Setiap class publik punya test yang mirror package-nya: library di `tests/` (mirror
+  `src/agent_service/`), server di `server/tests/` (mirror `server/src/agent_api/`). Fixture
+  bersama ada di `conftest.py` root, karena pytest hanya memakai `conftest.py` di folder test dan
+  induknya.
 - LLM dites dengan `FakeModel` dari `llm/`. **Tidak ada network call di unit test.**
 - Endpoint dites dengan `httpx.AsyncClient` + `ASGITransport` dan registry berisi agent fake.
 - Test yang menyentuh database memakai fixture `database_url` (Postgres asli, database test

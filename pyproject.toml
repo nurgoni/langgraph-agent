@@ -14,10 +14,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Mesin agent (library). Lapisan HTTP (FastAPI, uvicorn, JWT, multipart) ada di package
+# `agent-service-api` (server/pyproject.toml), ADR 0008.
 service = [
     "alembic~=1.20",
+    # Hash password akun (memory/passwords.py), dipakai manage.py dan server.
     "argon2-cffi~=25.1",
-    "fastapi~=0.143",
     "langchain-core~=1.6",
     "langchain-openai~=1.7",
     "langgraph~=1.2",
@@ -26,14 +28,10 @@ service = [
     "psycopg-pool~=3.3",
     "psycopg[binary]~=3.3",
     "pydantic-settings~=2.16",
-    "pyjwt~=2.15",
     # DSN data source dari env atau `.env` (F39), nama env-nya dinamis dari DATA_SOURCES_FILE.
     "python-dotenv~=1.2",
-    # Upload multipart `POST /artifacts` (F35).
-    "python-multipart~=0.0.32",
     "pyyaml~=6.0",
     "sqlalchemy[asyncio]~=2.1",
-    "uvicorn~=0.54",
 ]
 ui = [
     "pydantic-settings~=2.16",
@@ -53,8 +51,10 @@ analytics = [
 [dependency-groups]
 dev = [
     # Self-reference: plain `uv sync`/`uv run` installs every extra for development and CI,
-    # while images use `--no-dev --extra <name>`.
+    # while images use `--no-dev --package <name> [--extra <name>]`.
     "agent-service[service,ui,evals,analytics]",
+    # HTTP server package in the same workspace (server/, ADR 0008).
+    "agent-service-api",
     "pre-commit ~=4.7.0",
     "pyrefly ~=1.4.0",
     "pytest ~=8.4.2",
@@ -76,6 +76,13 @@ packages = ["src/agent_service"]
 [tool.uv]
 exclude-newer = "2026-10-18T00:00:00Z"
 
+# Satu lockfile dan satu .venv untuk library (root) dan server (ADR 0008).
+[tool.uv.workspace]
+members = ["server"]
+
+[tool.uv.sources]
+agent-service-api = { workspace = true }
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
@@ -84,18 +91,18 @@ target-version = "py312"
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "src"]
+testpaths = ["tests", "src", "server/tests", "server/src"]
 addopts = "--doctest-modules --import-mode=importlib -m 'not integration' --ignore=src/agent_service/memory/migrations"
 markers = ["integration: needs external services (docker, real LLM); run with -m integration"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
-source = ["agent_service"]
+source = ["agent_service", "agent_api"]
 
 [tool.coverage.report]
 fail_under = 80
 show_missing = true
 
 [tool.pyrefly]
-project-includes = ["src", "tests"]
+project-includes = ["src", "tests", "server/src", "server/tests", "conftest.py"]

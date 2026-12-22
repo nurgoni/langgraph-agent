@@ -14,7 +14,7 @@ ada bump versi, changelog, dan perbaikan bug kecil.
 Perubahan dibuat di working tree `develop`. Saat user membuat branch release, perubahan ikut
 pindah.
 
-1. `pyproject.toml`: `version = "X.Y.Z"`.
+1. `pyproject.toml` dan `server/pyproject.toml`: `version = "X.Y.Z"` (keduanya selalu sama).
 2. `CHANGELOG.md`:
    - Sisipkan `## [X.Y.Z] - YYYY-MM-DD` di bawah `## [Unreleased]`, sehingga `[Unreleased]`
      kosong.
@@ -26,7 +26,7 @@ pindah.
    - Link di bawah: `[Unreleased]` membandingkan `vX.Y.Z...HEAD`, ditambah baris
      `[X.Y.Z]: .../compare/v<sebelumnya>...vX.Y.Z`.
 3. `uv lock --offline`, lalu `uv sync`.
-4. `uv run python -m agent_service.export_contracts` (`info.version` ikut versi package). Pastikan
+4. `uv run python -m agent_api.export_contracts` (`info.version` ikut versi package). Pastikan
    `"version": "X.Y.Z"` ada di `contracts/openapi.json`.
 5. `.agents/memory.md` § Status: rilis disiapkan, dan fitur berikutnya.
 6. Verifikasi: ruff check, ruff format --check, pyrefly, `export_contracts --check`, dan pytest.
@@ -41,7 +41,7 @@ git pull origin develop
 git switch -c release/vX.Y.Z
 
 # 2. Commit
-git add pyproject.toml uv.lock CHANGELOG.md contracts/openapi.json .agents/memory.md
+git add pyproject.toml server/pyproject.toml uv.lock CHANGELOG.md contracts/openapi.json .agents/memory.md
 git commit -m "chore(release): prepare vX.Y.Z" -m "<trailer atribusi>"
 git status
 git push -u origin release/vX.Y.Z

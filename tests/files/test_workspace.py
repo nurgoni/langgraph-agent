@@ -20,7 +20,7 @@ FORBIDDEN_PREFIXES = (
     "agent_service.memory",
     "agent_service.harness",
     "agent_service.agents",
-    "agent_service.service",
+    "agent_api",
     "agent_service.schema",
     "langchain",
     "langgraph",

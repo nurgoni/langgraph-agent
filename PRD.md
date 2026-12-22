@@ -499,7 +499,7 @@ Node yang LLM-nya diberi tag `skip_stream` tidak menghasilkan frame `token`.
 | `SANDBOX_TIMEOUT_SECONDS` | `60` | Batas waktu satu eksekusi kode, maksimum 600 |
 | `AGENT_RECURSION_LIMIT` | `50` | Batas langkah graph per run, minimum 4 (FR-59) |
 | `TOOL_MAX_CONSECUTIVE_ERRORS` | `3` | Kegagalan beruntun per tool di satu giliran sebelum tool dihentikan (FR-59) |
-| `DATA_SOURCES_FILE` | `datasources.yaml` | Registry data source read-only (FR-51). File tidak ada = tanpa data source. DSN dibaca dari env yang namanya disebut di file (`url_env`) |
+| `DATA_SOURCES_FILE` | `server/config/datasources.yaml` | Registry data source read-only (FR-51). File tidak ada = tanpa data source. DSN dibaca dari env yang namanya disebut di file (`url_env`) |
 | `SQL_MAX_ROWS` | `10000` | Batas baris hasil `run_sql`, maksimum 1.000.000 |
 | `SQL_TIMEOUT_SECONDS` | `30` | `statement_timeout` setiap query data source, maksimum 600 |
 | `PROFILE_EXACT_MAX_ROWS` | `1000000` | Tabel dengan perkiraan baris di atas ini diprofil dari sampel (`TABLESAMPLE`) |

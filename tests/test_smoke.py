@@ -5,7 +5,7 @@ import pytest
 
 import agent_service
 
-SUBPACKAGES = ["core", "llm", "agents", "memory", "schema", "service", "client", "ui"]
+SUBPACKAGES = ["core", "llm", "agents", "memory", "schema", "client", "ui"]
 
 
 def test_package_is_importable() -> None:

@@ -115,3 +115,42 @@ diringkas di memory.md § Pelajaran Lintas Fitur.
     menghapus branch release karena sudah ter-push. Commit rilis diselamatkan dari reflog. Daftar
     command rilis kini meminta user memastikan PR **Merged** dan memeriksa `git log` sebelum tag.
   - Squash PR #40 (F34) memakai judul F33; tidak diperbaiki karena butuh force-push ke `develop`.
+
+## Pasca rilis v0.7.0 (dipindah 2026-12-22)
+
+Dua entri berikut dipindah utuh dari `.agents/memory.md` pada 2026-12-22 (skill
+`memory-maintenance`) karena file melewati ±300 baris.
+
+### 2026-11-19: Audit dokumentasi dan ERD
+
+- **Temuan:** bagian umum `docs/ARCHITECTURE.md` (Gambaran Besar masih `v0.3.0`, Layer, Siklus
+  Hidup, tabel Error, Client masih menyebut ID user dari header, Deployment, Testing) dan awal
+  `README.md` (status `v0.1.0`, daftar fitur, diagram) usang. Penyebabnya, setiap fitur hanya
+  menambah bagiannya sendiri. `PRD.md` §7–§8 juga belum sinkron (endpoint F30/F31/F35 masih di
+  tabel rencana, schema tanpa `truncated`/`artifacts`/`tool_approval`).
+- **Keputusan desain:** ERD ditulis di `docs/DATA_MODEL.md` (Mermaid), bukan di ARCHITECTURE.md.
+  Thread digambar sebagai entitas virtual, karena tidak punya tabel. Definition of Done
+  (`AGENTS.md`) dan skill `feature-workflow` § 6 kini mewajibkan bagian umum ARCHITECTURE.md dan
+  `DATA_MODEL.md` ikut diperbarui.
+- **Temuan model data:** tidak ada foreign key, jadi penghapusan berantai dilakukan aplikasi
+  (`ThreadRepository._remove`, `ProjectService.delete`). `run_traces` tidak ikut terhapus saat
+  thread/project dihapus. Artifact yang di-upload tetapi tidak pernah dikirim (`thread_id` NULL)
+  tidak dibersihkan otomatis. Tidak ada endpoint hapus user.
+- **Pelajaran:** `pre-commit run` memanggil git secara internal, jadi tidak dipakai agent. Cek
+  dokumen cukup `ruff format --check .` + script whitespace/EOF/link. Komentar atribut Mermaid
+  `erDiagram` dihindarkan dari `{ } < > |`.
+
+### 2026-11-19: Rilis v0.7.0 ter-squash, perbaikan workflow merge
+
+- **Kejadian:** PR release #46 (`release/v0.7.0` → `main`) di-squash, bukan merge commit. Isi `main`
+  (`9bafd36`) dan tag `v0.7.0` benar (`git diff release/v0.7.0 main` kosong), tetapi `main` tidak
+  memuat commit `develop`, jadi back-merge konflik di `CHANGELOG.md` dan `.agents/memory.md`.
+- **Perbaikan (git dijalankan agent atas izin user, khusus tugas ini):** konflik diambil dari versi
+  `main` (`git checkout --theirs`), index diverifikasi identik dengan `main`, lalu back-merge
+  di-commit (`efe7364`). `main` kembali menjadi leluhur `develop`. Push gagal dari terminal agent
+  (kredensial HTTPS tidak tersedia), jadi push tetap oleh user. Aturan "git dijalankan user"
+  tetap berlaku untuk pekerjaan lain.
+- **Pencegahan:** CONTRIBUTING § Setup Awal Repo kini memakai ruleset per branch (`main` hanya
+  Merge, `develop` hanya Squash, default commit squash = judul PR). § Release dan skill `release`
+  mendapat langkah pemulihan "jika release terlanjur di-squash". Skill `git-handoff` mengingatkan
+  pemeriksaan judul commit squash (#40 memakai judul F33, #45 memakai nama branch).

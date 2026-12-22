@@ -37,9 +37,9 @@ repos:
         pass_filenames: false
       - id: api-contracts
         name: api contracts up to date
-        entry: uv run python -m agent_service.export_contracts --check
+        entry: uv run python -m agent_api.export_contracts --check
         language: system
-        files: ^(src/agent_service/(schema|service)/|contracts/)
+        files: ^(src/agent_service/schema/|server/src/agent_api/|contracts/)
         pass_filenames: false
       - id: frontend-check
         # Tipe API TS sinkron dengan contracts/, lalu typecheck dan lint (F32). Butuh

@@ -39,8 +39,13 @@ dokumen ini diperbarui oleh fitur yang mengubahnya.
 
 ## Layer
 
+Repo berisi dua package Python dalam satu uv workspace
+([ADR 0008](adr/0008-server-package-and-layers.md)): **library** `agent_service` (mesin agent) di
+root, dan **server** `agent_api` (lapisan HTTP + sandbox runner) di `server/`. Satu `uv.lock` dan
+satu `.venv`; `uv run` dijalankan dari root.
+
 ```text
-src/agent_service/
+src/agent_service/                 LIBRARY (package `agent-service`)
 ├── core/      Settings, konstanta, configure_logging
 ├── llm/       ModelFactory, ReasoningChatOpenAI, FakeModel
 ├── agents/    BaseAgent, AgentRegistry, catalog, ChatbotAgent, ToolCallingAgent, InterruptAgent,
@@ -49,37 +54,50 @@ src/agent_service/
 │              WorkspaceToolkit, ToolOutputOffloader, tool eksekusi, HarnessContext
 ├── skills/    Skill built-in (builtin/<name>/SKILL.md), data, bukan kode
 ├── files/     ArtifactStore (LocalArtifactStore), protocol Workspace (InMemoryWorkspace)
-├── sandbox/   Sandbox protocol, RemoteSandbox, DockerSandbox, runner (service sandbox-runner)
+├── sandbox/   Sandbox protocol, RemoteSandbox, DockerSandbox
 ├── datasource/ DataSourceRegistry, SqlDataSource, QueryGuard, SchemaInspector, TableProfiler,
 │              hasil query ke Parquet (F39), DataCatalog dan PiiGuard (F48)
 ├── memory/    DatabaseEngineProvider, migrator, CheckpointerProvider, StoreProvider, repository
 │              tabel (users, projects, thread_metadata, artifacts, run_traces), PostgresWorkspace,
-│              UserMemoryRepository
+│              UserMemoryRepository, hash password (passwords.py)
 ├── schema/    Model Pydantic untuk API: request, response, event SSE, nama header
-├── service/   create_app, lifespan, auth, route, StreamService, ThreadRepository, ProjectService,
-│              ArtifactService, RunTraceCollector, contracts
 ├── evals/     EvalRunner dan scorer (hanya lewat client)
 ├── client/    AgentClient (sync + async), StreamRun, SseParser
-└── ui/        Streamlit dev console: app, LoginView, UrlState, ChatSession, SidebarView, ChatView,
-               MessageRenderer
-frontend/      React + TypeScript (lihat Frontend)
+├── ui/        Streamlit dev console: app, LoginView, UrlState, ChatSession, SidebarView, ChatView,
+│              MessageRenderer
+└── manage.py, run_migrate.py, run_evals.py   entrypoint CLI library
+
+server/                            SERVER (package `agent-service-api`)
+├── src/agent_api/   create_app, lifespan, auth, routes/, StreamService, ThreadRepository,
+│                    ProjectService, ArtifactService, RunTraceCollector, contracts,
+│                    sandbox_runner (aplikasi kedua), run_service, export_contracts
+├── tests/           test yang menjalankan app atau runner (+ integration/ untuk e2e)
+├── config/          datasources.yaml, catalogs/ (di-mount read-only ke container)
+└── docker/          Dockerfile, sandbox.Dockerfile, demo/ (seed dataset demo)
+
+frontend/            React + TypeScript (lihat Frontend)
 ```
 
 Panah berarti "boleh import". Import ke arah sebaliknya dilarang.
 
 ```text
+agent_api ──► agent_service (library)        library tidak pernah meng-import agent_api
 ui ──► client ──► schema
 evals ──► client
-service ──► agents ──► harness ──► llm, memory, files, sandbox ──► core
-agents, service ──► datasource ──► core
-service ──► memory ──► core
-service ──► schema
+agent_api ──► agents ──► harness ──► llm, memory, files, sandbox ──► core
+agents, agent_api ──► datasource ──► core
+agent_api ──► memory ──► core
+agent_api ──► schema
 frontend ──► contracts/ (tipe hasil generate), lewat HTTP saja
 ```
 
+- **Library tidak bergantung pada lapisan HTTP.** `tests/test_package_boundary.py` memastikan
+  `src/agent_service/` tidak meng-import `agent_api`, `fastapi`, `starlette`, `jwt`, `uvicorn`,
+  maupun multipart. FastAPI dan kawan-kawannya hanya dependency `server/pyproject.toml`.
+
 - **`schema/` hanya bergantung pada pydantic dan stdlib.** Aturan ini dicek otomatis oleh
   `tests/schema/test_layering.py`. Karena itu konversi objek LangChain ke `ChatMessage` ada di
-  `service/converters.py`, bukan di `schema/`.
+  `agent_api/converters.py`, bukan di `schema/`.
 - **`agents/` tidak mengenal schema API.** `AgentRegistry.list_agents()` mengembalikan `BaseAgent`,
   dan service yang mengubahnya menjadi `AgentInfo`.
 
@@ -110,7 +128,7 @@ sequenceDiagram
 ```
 
 - **Tidak ada side effect saat import.** `create_app()` tanpa argumen membaca `Settings()` saat
-  dipanggil. Entrypoint `python -m agent_service.run_service` memanggilnya setelah
+  dipanggil. Entrypoint `python -m agent_api.run_service` memanggilnya setelah
   `configure_logging`.
 - **`load_all()`** menjalankan `agent.load()` dan meng-compile graph untuk model default. Agent
   yang gagal di tahap ini dicatat di log dan ditandai *unavailable* (503), sementara agent lain
@@ -119,7 +137,7 @@ sequenceDiagram
   `data_source_registry`, `authenticator`,
   `model_factory`, `registry`, `thread_repository`, `memory_repository`, `trace_repository`,
   `project_service`, dan `artifact_service`. Route mengaksesnya lewat dependency bertipe di
-  `service/dependencies.py` (`RegistryDep`, `ThreadRepositoryDep`, dan lainnya), bukan lewat
+  `agent_api/dependencies.py` (`RegistryDep`, `ThreadRepositoryDep`, dan lainnya), bukan lewat
   `request.app.state` langsung.
 - **Agent dibuat sebelum database ada.** Karena itu resource per run (workspace, penerbit artifact,
   sandbox) sampai ke tool lewat runtime context `HarnessContext`, bukan konstruktor (lihat
@@ -215,7 +233,7 @@ metadata setiap checkpoint. Dari situ:
 | `AgentStepLimitError` | 500, pesan step limit | `/invoke` yang melewati `AGENT_RECURSION_LIMIT` (`GraphRecursionError`). Di `/stream` menjadi frame `error` dengan pesan yang sama |
 | Exception lain | 500, `"Internal server error"` | Dicatat dengan `logger.exception` |
 
-Pemetaan ini ada di `service/errors.py` (`DOMAIN_ERROR_STATUS`), dan subclass ikut terpetakan
+Pemetaan ini ada di `agent_api/errors.py` (`DOMAIN_ERROR_STATUS`), dan subclass ikut terpetakan
 lewat MRO. Selain handler 500, satu-satunya `except Exception` yang diizinkan ada di
 `AgentRegistry._load` (batas plugin agent) dan `StreamService.stream` (batas SSE).
 
@@ -232,7 +250,7 @@ Auth per user dengan JWT (FR-33), tanpa mode anonim: `JWT_SECRET` wajib diisi.
 - **Token** JWT HS256 berisi `sub` (= `user_id`), `role` (`user` atau `service`), `iat`, dan `exp`
   (`JWT_TTL_SECONDS`, default 12 jam). Tidak ada refresh token. Verifikasinya stateless: tanpa query
   database per request, jadi akun yang dihapus tetap bisa memakai tokennya sampai kedaluwarsa.
-- **`current_principal`** (`service/dependencies.py`) dipasang per router di `create_app`, dan diminta
+- **`current_principal`** (`agent_api/dependencies.py`) dipasang per router di `create_app`, dan diminta
   lagi oleh route yang butuh `user_id` (`PrincipalDep`). FastAPI meng-cache dependency per request,
   jadi token diverifikasi sekali. Header yang tidak ada, token rusak, salah tanda tangan,
   kedaluwarsa, atau klaim tidak dikenal menjawab 401 dengan `WWW-Authenticate: Bearer`.
@@ -413,7 +431,7 @@ satu agent kode plus konfigurasi.
 
 - **Penyimpanan.** Tabel `projects` (`ProjectRepository`), dengan `skill_ids` dan `settings` sebagai
   JSONB. `scope = builtin` berarti `owner_id` kosong (dijaga check constraint).
-- **Akses** ada di `ProjectService` (`service/projects.py`). Project milik user lain → 404,
+- **Akses** ada di `ProjectService` (`agent_api/projects.py`). Project milik user lain → 404,
   mengubah atau menghapus built-in → 403, dan agent yang tidak tersedia → 422. Menghapus project
   menghapus semua thread di dalamnya lebih dulu (`ThreadRepository.delete_project_threads`).
 - **`base_agent_id` tidak bisa diubah**, karena thread menyimpan `agent_id` di metadata checkpoint.
@@ -435,7 +453,7 @@ satu agent kode plus konfigurasi.
 
 ## Kontrak API
 
-`service/contracts.py` membuat dua file di `contracts/` (FR-35):
+`agent_api/contracts.py` membuat dua file di `contracts/` (FR-35):
 
 - **`openapi.json`** dari `create_app(...).openapi()` dengan `Settings` tiruan (tanpa `.env`, tanpa
   lifespan, jadi tanpa database atau LLM) dan hanya `ChatbotAgent`. Route agent memakai path
@@ -446,7 +464,7 @@ satu agent kode plus konfigurasi.
   (draft 2020-12), judul `StreamEvent`, dan penjelasan penanda akhir `[DONE]` yang bukan JSON.
 
 Serialisasinya deterministik: key terurut, indentasi 2, UTF-8, LF, dan newline di akhir.
-`python -m agent_service.export_contracts` menulis file. Opsi `--check` hanya membandingkan dan
+`python -m agent_api.export_contracts` menulis file. Opsi `--check` hanya membandingkan dan
 keluar dengan kode 1 jika ada file yang usang atau hilang (dipakai CI dan hook pre-commit
 `api-contracts`).
 
@@ -677,8 +695,9 @@ agent-service                                   sandbox-runner (satu-satunya den
                                                        logs → archive /workspace → delete -v
 ```
 
-- **NFR-10.** Kode model tidak pernah dijalankan di proses service. `tests/test_no_code_execution.py`
-  memeriksa AST `service/`, `agents/`, `harness/`, dan `sandbox/`: tanpa `exec`/`eval`/`compile`,
+- **NFR-10.** Kode model tidak pernah dijalankan di proses service.
+  `server/tests/test_no_code_execution.py` memeriksa AST seluruh `agent_api` serta `agents/`,
+  `harness/`, dan `sandbox/` milik library: tanpa `exec`/`eval`/`compile`,
   `subprocess`, `os.system`/`exec*`/`spawn*`, atau `asyncio.create_subprocess_*`.
 - **Akses Docker terpisah.** `docker.sock` setara root di host, jadi hanya `sandbox-runner` (tanpa
   port di host) yang me-mount-nya. Agent-service memanggilnya lewat `RemoteSandbox` dengan token
@@ -691,13 +710,13 @@ agent-service                                   sandbox-runner (satu-satunya den
 - **Persetujuan.** `ProjectSettings.tool_approval` diteruskan ke `configurable`. Dengan `always`,
   tool memanggil `interrupt()` berisi kodenya sebelum eksekusi; jawaban yang bukan persetujuan
   dikembalikan ke model. Default `never`, supaya job terjadwal (F41) tetap jalan tanpa user.
-- **Image.** `docker/sandbox.Dockerfile` (Python 3.12 + numpy, pandas, matplotlib dipin, `MPLBACKEND=Agg`,
+- **Image.** `server/docker/sandbox.Dockerfile` (Python 3.12 + numpy, pandas, matplotlib dipin, `MPLBACKEND=Agg`,
   HOME dan cache di `/tmp`). Library analisa tidak ada di image service.
 
 ### Data source (F39)
 
 ```text
-datasources.yaml (DATA_SOURCES_FILE) ── id, description, url_env ──► DataSourceRegistry
+server/config/datasources.yaml (DATA_SOURCES_FILE) ── id, description, url_env ──► DataSourceRegistry
                                                                        (open di lifespan)
 project.settings.data_source_ids ──► configurable ──► DataToolkit.tools_for(config)
   list_data_sources · search_schema · describe_table · profile_table · run_sql
@@ -731,7 +750,7 @@ project.settings.data_source_ids ──► configurable ──► DataToolkit.to
   (`datasource/results.py`, tipe yang tidak dikenal Arrow menjadi teks), dan model menerima tipe
   kolom serta pratinjau 20 baris. Sandbox memuat file itu tanpa kredensial database.
 - **Domain-agnostic** (NFR-13). Tool dan deskripsinya tidak menyebut domain apa pun. Dataset demo
-  (`docker/demo/`) hanya fixture: SQL deterministik (`setseed`), pola tertanam, dan kunci jawaban
+  (`server/docker/demo/`) hanya fixture: SQL deterministik (`setseed`), pola tertanam, dan kunci jawaban
   `planted_patterns.yaml` yang dicek test.
 
 ### Data catalog (F48)
@@ -749,7 +768,7 @@ run_sql: QueryGuard ─► PiiGuard.inspect (qualify + scope sqlglot) ─► fet
 - **Isi katalog** (ADR 0006, keputusan user F48): deskripsi tabel dan kolom, penanda `pii`,
   catatan kualitas per tabel dan per data source, metrik (`name`, `description`, `expression`,
   `table`, `filters`, `time_column`, `grain`, `unit`), dimensi, dan join. Path `catalog` relatif
-  terhadap folder file registry; compose me-mount `catalogs/` ke `/app/catalogs`.
+  terhadap folder file registry; compose me-mount `server/config/` ke `/app/config`.
 - **Validasi saat data source dibuka.** Setelah koneksi terbuka, `SchemaInspector.snapshot()`
   membaca semua kolom tabel yang boleh dibaca dalam satu query, lalu `CatalogValidator` mengumpulkan
   semua masalah: tabel dan kolom harus ada, ekspresi metrik dan filter harus bisa diparse `sqlglot`
@@ -771,8 +790,8 @@ run_sql: QueryGuard ─► PiiGuard.inspect (qualify + scope sqlglot) ─► fet
   database untuk query yang membaca kolom `pii` hanya menampilkan SQLSTATE, karena pesannya bisa
   memuat nilai (`invalid input syntax for type integer: "..."`). Nilai yang di-mask menjadi
   `[masked]`; `NULL` tetap `NULL`.
-- **Domain-agnostic.** Kode katalog tidak mengenal nama domain. Isi `catalogs/shop.yaml` dan
-  `catalogs/sensors.yaml` hanya fixture, dan sengaja tidak menyebut pola tertanam dataset demo
+- **Domain-agnostic.** Kode katalog tidak mengenal nama domain. Isi `server/config/catalogs/shop.yaml` dan
+  `server/config/catalogs/sensors.yaml` hanya fixture, dan sengaja tidak menyebut pola tertanam dataset demo
   (supaya eval F40 tetap menguji penemuan, bukan membaca katalog).
 
 ## Agent dengan Tool
@@ -896,7 +915,7 @@ START ─► (data sudah ada?) ─ya─► respond ─► END
 4. **Daftarkan agent** di `create_default_agents()` (`agents/catalog.py`).
 5. **Tulis test** dengan `FakeModel(responses=[...])`. Respons bisa berisi `tool_calls`. Untuk
    test endpoint, tambahkan agent lewat `create_app(settings, agents=[...])` seperti di
-   `tests/service/conftest.py`.
+   `server/tests/conftest.py`.
 
 ## Client
 
@@ -976,15 +995,18 @@ Image:
 
 | File | Target | Isi |
 |---|---|---|
-| `docker/Dockerfile` | `service` | `python -m agent_service.run_service`, juga dipakai service `migrate`. Extra `service` dan `analytics` (sqlglot, pyarrow) |
-| `docker/Dockerfile` | `sandbox-runner` | Runner sandbox (F37), satu-satunya yang me-mount `docker.sock` |
-| `docker/Dockerfile` | `ui` | Dev console Streamlit. Extra `ui` saja |
-| `docker/sandbox.Dockerfile` | – | Image eksekusi kode: Python + numpy, pandas, matplotlib |
+| `server/docker/Dockerfile` | `service` | `python -m agent_api.run_service`, juga dipakai service `migrate`. Package `agent-service-api` beserta library (`service`, `analytics`) |
+| `server/docker/Dockerfile` | `sandbox-runner` | Runner sandbox (F37, `python -m agent_api.run_sandbox_runner`), satu-satunya yang me-mount `docker.sock` |
+| `server/docker/Dockerfile` | `ui` | Dev console Streamlit. Library dengan extra `ui` saja, tanpa package server |
+| `server/docker/sandbox.Dockerfile` | – | Image eksekusi kode: Python + numpy, pandas, matplotlib |
 | `frontend/Dockerfile` | `web` | Build React, disajikan nginx unprivileged + proxy `/api` |
 
-Setiap target Python meng-install hanya extra miliknya (`uv sync --frozen --no-dev --extra
-service` atau `--extra ui`), sehingga image service tanpa Streamlit dan image UI tanpa LangGraph.
-Test e2e `test_image_ships_only_its_extra` menjaga batas ini.
+Image Python dibangun dengan **context root repo**, karena butuh library (`src/`) dan server
+(`server/src/`). `.dockerignore` mengecualikan `frontend/`, test, dokumen, dan konfigurasi.
+Target `service` dan `sandbox-runner` memakai `uv sync --frozen --no-dev --package
+agent-service-api`, sedangkan `ui` memakai `--package agent-service --extra ui`, sehingga image
+service tanpa Streamlit dan image UI tanpa LangGraph maupun FastAPI. Test e2e
+`test_image_ships_only_its_extra` menjaga batas ini.
 
 `compose.yaml`:
 
@@ -999,13 +1021,13 @@ volume: postgres-data (database), artifacts (isi file artifact)
 Service memakai FakeModel secara default. `compose.llm.yaml` menimpa konfigurasi model dengan LLM
 asli.
 
-`demo-seed` (image postgres, `docker/demo/seed.sh`) membuat database `demo_shop` dan `demo_sensors`
+`demo-seed` (image postgres, `server/docker/demo/seed.sh`) membuat database `demo_shop` dan `demo_sensors`
 di server yang sama, mengisinya dari SQL deterministik, dan membuat role login `analyst_ro` yang
 hanya punya `SELECT`. Service ini idempotent: tabel demo dibuat ulang setiap kali dijalankan.
 
 ## Testing
 
-- **Tidak ada network di unit test.** Fixture autouse `block_network` (`tests/conftest.py`)
+- **Tidak ada network di unit test.** Fixture autouse `block_network` (`conftest.py` di root repo)
   menggagalkan koneksi selain loopback.
 - **Database test memakai Postgres asli.** Fixture sesi `postgres_database` membuat database
   `agent_service_test_<acak>` dan memigrasinya, fixture `database_url` mengosongkan tabel sebelum
@@ -1013,18 +1035,18 @@ hanya punya `SELECT`. Service ini idempotent: tabel demo dibuat ulang setiap kal
   mengarahkan `DATABASE_URL` ke host yang tidak ada, supaya test tidak pernah menulis ke database
   dev. Test murni (agent dengan `InMemorySaver`) tidak butuh database.
 - **Dataset demo di test.** Fixture sesi `demo_database_urls` membuat kedua database demo dari
-  `docker/demo/*.sql` dan role read-only acak, lalu menghapusnya di akhir sesi. Fixture autouse
+  `server/docker/demo/*.sql` dan role read-only acak, lalu menghapusnya di akhir sesi. Fixture autouse
   `isolate_data_sources` mengarahkan `DATA_SOURCES_FILE` ke file yang tidak ada, jadi
-  `datasources.yaml` repo dan DSN di `.env` tidak terbaca.
+  `server/config/datasources.yaml` dan DSN di `.env` tidak terbaca.
 - **LLM diganti `FakeModel`.** Model ini men-stream per kata dan mengirim `tool_calls` utuh, dan
   setiap panggilan mengembalikan salinan message baru.
 - **Test endpoint memakai `httpx.AsyncClient` + `ASGITransport`.** Lifespan dijalankan manual
   dengan `app.router.lifespan_context(app)`, karena `ASGITransport` melewatinya.
 - **Client dites dua kali:** dengan `httpx.MockTransport`, dan sebagai test kontrak terhadap app
-  asli lewat `httpx.ASGITransport` (`tests/client/test_client_contract.py`).
+  asli lewat `httpx.ASGITransport` (`server/tests/test_client_contract.py`).
 - **UI dites dengan `streamlit.testing.v1.AppTest`.** Test menyuntikkan `AgentClient` dengan
   `httpx.MockTransport` lewat `st.session_state[CLIENT_OVERRIDE_KEY]`.
-- **Test e2e bermarker `integration`** (`tests/integration/`) menjalankan stack Compose sungguhan.
+- **Test e2e bermarker `integration`** (`server/tests/integration/`) menjalankan stack Compose sungguhan.
   Test ini dilewati `pytest` default, dan dijalankan dengan `pytest -m integration` serta job CI
   `e2e`.
 - **pytest memakai `--import-mode=importlib`.** Akibatnya file test tidak saling import, dan fake
