@@ -3,8 +3,8 @@
 from collections.abc import AsyncIterator
 
 import pytest
-from agent_api.app import create_app
 from agent_api.core.settings import ServerSettings
+from agent_api.main import create_app
 from httpx import ASGITransport
 
 from agent_service.client import AgentClient

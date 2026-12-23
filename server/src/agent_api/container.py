@@ -23,14 +23,14 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from agent_api.artifacts import ArtifactService
-from agent_api.auth import Authenticator
 from agent_api.core.settings import ServerSettings
-from agent_api.projects import ProjectService
 from agent_api.providers.artifact_store import artifact_store_provider_key, artifact_store_registry
 from agent_api.providers.sandbox import sandbox_provider_key, sandbox_registry
 from agent_api.providers.search import search_provider_key, search_registry
-from agent_api.threads import ThreadRepository
+from agent_api.services.artifacts import ArtifactService
+from agent_api.services.auth import Authenticator
+from agent_api.services.projects import ProjectService
+from agent_api.services.threads import ThreadRepository
 from agent_service.agents.base import BaseAgent
 from agent_service.agents.catalog import (
     BUILTIN_PROJECTS,

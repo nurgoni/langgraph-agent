@@ -15,7 +15,7 @@ import uuid
 from typing import LiteralString
 
 import psycopg
-from agent_api.app import create_app
+from agent_api.main import create_app
 from httpx import ASGITransport, AsyncClient
 from psycopg import sql
 

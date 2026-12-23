@@ -2,7 +2,7 @@
 pembersihan saat thread dihapus."""
 
 import pytest
-from agent_api.artifacts import ArtifactService
+from agent_api.services.artifacts import ArtifactService
 from fastapi import FastAPI
 from httpx import AsyncClient
 from langchain_core.language_models import BaseChatModel

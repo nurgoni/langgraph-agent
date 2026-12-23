@@ -7,8 +7,8 @@ dan request tanpa token memakai `anonymous_client`.
 from collections.abc import AsyncIterator, Callable
 
 import pytest
-from agent_api.app import create_app
 from agent_api.core.settings import ServerSettings
+from agent_api.main import create_app
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from langchain_core.language_models import BaseChatModel

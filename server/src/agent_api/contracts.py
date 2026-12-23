@@ -15,8 +15,8 @@ from typing import Any, Final
 
 from pydantic import SecretStr
 
-from agent_api.app import create_app
 from agent_api.core.settings import ServerSettings
+from agent_api.main import create_app
 from agent_service.agents.chatbot import ChatbotAgent
 from agent_service.schema.stream import STREAM_DONE_MARKER, STREAM_EVENT_ADAPTER
 

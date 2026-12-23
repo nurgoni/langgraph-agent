@@ -4,8 +4,8 @@ from typing import Final
 
 import uvicorn
 
-from agent_api.app import create_app
 from agent_api.core.settings import ServerSettings
+from agent_api.main import create_app
 from agent_service.core.logging_config import configure_logging
 
 # Import string yang dipakai uvicorn langsung sebagai loop factory. psycopg async tidak bisa

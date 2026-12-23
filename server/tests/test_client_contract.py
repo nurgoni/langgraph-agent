@@ -4,8 +4,8 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
-from agent_api.app import create_app
 from agent_api.core.settings import ServerSettings
+from agent_api.main import create_app
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langgraph.store.base import BaseStore
