@@ -2,7 +2,7 @@
 pembersihan saat thread dihapus."""
 
 import pytest
-from agent_api.artifacts import ArtifactService
+from agent_api.services.artifacts import ArtifactService
 from fastapi import FastAPI
 from httpx import AsyncClient
 from langchain_core.language_models import BaseChatModel
@@ -24,7 +24,7 @@ CSV_CONTENT = b"region,total\nnorth,10\n"
 
 
 def artifact_service(app: FastAPI) -> ArtifactService:
-    return app.state.artifact_service
+    return app.state.container.artifact_service
 
 
 def workspace(app: FastAPI) -> Workspace:

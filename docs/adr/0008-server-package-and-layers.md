@@ -86,3 +86,25 @@ F51 maupun F52.
   mengecualikan `frontend/`.
 - Fitur berikutnya yang menyentuh HTTP atau sandbox runner (F49, F50, F41) dikerjakan di
   `server/`.
+
+## Catatan implementasi (F52, 2026-12-23)
+
+Keputusan di atas tetap berlaku. Penyesuaian saat implementasi:
+
+- **Factory registry bertipe `ServerSettings → T`**, bukan selalu `→ AsyncContextManager[T]`.
+  Provider tanpa resource (search) langsung mengembalikan objeknya, karena agent dibangun sinkron
+  sebelum lifespan. Provider dengan resource (sandbox, artifact store) mengembalikan async context
+  manager.
+- **Perakitan dua tahap.** `build_blueprint` (sinkron, saat `create_app`) membuat registry skill,
+  registry data source, dan agent. `build_container` (async context manager, di lifespan) membuka
+  resource dan menghasilkan `AppContainer` beku. Keduanya di `container.py`.
+- **`errors.py` di `api/`, bukan `core/`.** Isinya handler FastAPI, sedangkan `core/` hanya berisi
+  fondasi tanpa dependency ke layer lain (`settings.py`, `registry.py`).
+- **`Authenticator` di `services/auth.py`, bukan `core/security.py`.** Ia memakai repository user
+  dan PyJWT, tidak memakai FastAPI. Pembacaan header Bearer tetap di `api/deps.py`.
+- **`InvalidRunInputError`.** `run_input` sebelumnya me-raise `RequestValidationError` milik
+  FastAPI. Kini service me-raise exception domain, dan `api/errors.py` meneruskannya ke handler
+  validasi bawaan FastAPI, jadi respons 422 identik.
+- **`sandbox_runner/` punya `app.state` sendiri.** Ia app FastAPI kedua, jadi aturan "`app.state`
+  hanya di `lifespan.py` dan `api/deps.py`" berlaku untuk app service saja.
+- Aturan layer dicek `server/tests/test_layers.py` lewat AST.

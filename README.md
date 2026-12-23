@@ -8,8 +8,9 @@ Project ini adalah rewrite dari [`agent-service-toolkit/`](agent-service-toolkit
 kode yang sederhana, eksplisit, dan mudah dites (Zen of Python).
 
 > **Status:** `v0.7.0` (M7 Files & Execution) sudah dirilis. M8 Analytics Core sedang berjalan:
-> F47 (step budget & retry guard), F39 (data source read-only & primitif eksplorasi), dan F48
-> (data catalog) selesai, berikutnya F49 (kernel per thread).
+> F47 (step budget & retry guard), F39 (data source read-only & primitif eksplorasi), F48
+> (data catalog), F51 (package server), dan F52 (layer & registry server) selesai, berikutnya
+> F49 (kernel per thread).
 > Lihat [docs/ROADMAP.md](docs/ROADMAP.md) untuk status per fitur dan
 > [.agents/memory.md](.agents/memory.md) untuk konteks terkini.
 
@@ -93,7 +94,9 @@ menampilkan pesan "Cannot reach the agent service at ..." saat pesan dikirim.
 
 **Package dan extras.** Repo berisi dua package dalam satu uv workspace
 ([ADR 0008](docs/adr/0008-server-package-and-layers.md)): library `agent-service` di root, dan
-server `agent-service-api` di `server/`. Semua perintah `uv` dijalankan dari root.
+server `agent-service-api` di `server/`. Semua perintah `uv` dijalankan dari root. Susunan layer
+server dan cara menambah provider ada di
+[docs/ARCHITECTURE.md § Layer agent_api](docs/ARCHITECTURE.md#layer-agent_api).
 
 | Package / extra | Untuk | Isi utama |
 |---|---|---|

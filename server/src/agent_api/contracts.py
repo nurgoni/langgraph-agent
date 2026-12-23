@@ -15,9 +15,9 @@ from typing import Any, Final
 
 from pydantic import SecretStr
 
-from agent_api.app import create_app
+from agent_api.core.settings import ServerSettings
+from agent_api.main import create_app
 from agent_service.agents.chatbot import ChatbotAgent
-from agent_service.core.settings import Settings
 from agent_service.schema.stream import STREAM_DONE_MARKER, STREAM_EVENT_ADAPTER
 
 PACKAGE_NAME: Final = "agent-service"
@@ -50,7 +50,7 @@ def openapi_document() -> dict[str, Any]:  # Any: dokumen OpenAPI berbentuk JSON
     >>> document["info"]["title"], "/auth/login" in document["paths"]
     ('Agent Service', True)
     """
-    settings = Settings(
+    settings = ServerSettings(
         _env_file=None, use_fake_model=True, jwt_secret=SecretStr(PLACEHOLDER_JWT_SECRET)
     )
     app = create_app(settings, agents=[ChatbotAgent()])

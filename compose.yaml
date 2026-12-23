@@ -50,8 +50,9 @@ services:
     image: agent-service:local
     command: ["python", "-m", "agent_service.run_migrate"]
     environment:
+      # Tanpa JWT_SECRET: run_migrate memakai Settings library, yang tidak membaca konfigurasi
+      # HTTP (ServerSettings, F52).
       DATABASE_URL: *database-url
-      JWT_SECRET: *jwt-secret
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       USE_FAKE_MODEL: "true"
     depends_on:

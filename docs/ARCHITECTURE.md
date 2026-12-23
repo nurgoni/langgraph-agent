@@ -68,10 +68,16 @@ src/agent_service/                 LIBRARY (package `agent-service`)
 └── manage.py, run_migrate.py, run_evals.py   entrypoint CLI library
 
 server/                            SERVER (package `agent-service-api`)
-├── src/agent_api/   create_app, lifespan, auth, routes/, StreamService, ThreadRepository,
-│                    ProjectService, ArtifactService, RunTraceCollector, contracts,
-│                    sandbox_runner (aplikasi kedua), run_service, export_contracts
-├── tests/           test yang menjalankan app atau runner (+ integration/ untuk e2e)
+├── src/agent_api/   lapisan HTTP, dipecah per layer (F52, lihat "Layer agent_api")
+│   ├── main.py  lifespan.py  container.py
+│   ├── core/        ServerSettings, Registry generik
+│   ├── providers/   registry search, sandbox, artifact store
+│   ├── api/         deps.py, errors.py, routes/
+│   ├── services/    Authenticator, StreamService, ThreadRepository, ProjectService,
+│   │                ArtifactService, RunTraceCollector, run_input, converters, thread_access
+│   ├── sandbox_runner/  aplikasi kedua (settings, main, run)
+│   └── contracts.py  export_contracts.py  run_service.py
+├── tests/           mirror src/agent_api/ (+ integration/ untuk e2e)
 ├── config/          datasources.yaml, catalogs/ (di-mount read-only ke container)
 └── docker/          Dockerfile, sandbox.Dockerfile, demo/ (seed dataset demo)
 
@@ -97,48 +103,112 @@ frontend ──► contracts/ (tipe hasil generate), lewat HTTP saja
 
 - **`schema/` hanya bergantung pada pydantic dan stdlib.** Aturan ini dicek otomatis oleh
   `tests/schema/test_layering.py`. Karena itu konversi objek LangChain ke `ChatMessage` ada di
-  `agent_api/converters.py`, bukan di `schema/`.
+  `agent_api/services/converters.py`, bukan di `schema/`.
 - **`agents/` tidak mengenal schema API.** `AgentRegistry.list_agents()` mengembalikan `BaseAgent`,
   dan service yang mengubahnya menjadi `AgentInfo`.
+
+### Layer agent_api
+
+Server mengikuti pola composition root (F52, [ADR 0008](adr/0008-server-package-and-layers.md)):
+semua objek dirakit di satu tempat, lalu route hanya mengambil objek yang sudah jadi.
+
+```text
+main.py ──► lifespan.py ──► container.py ──► providers/ ──► core/
+   │                             └─────────► services/ ──► agent_service (library)
+   └──► api/ (deps, errors, routes) ──► services/, container (tipe AppContainer)
+```
+
+| Layer | Isi | Aturan |
+|---|---|---|
+| `main.py` | `create_app`: blueprint, middleware, router | Tidak membuat objek domain |
+| `lifespan.py` | membuka `build_container`, menaruhnya di `app.state.container` | Satu-satunya penulis `app.state` |
+| `container.py` | `build_blueprint`, `build_container`, `AppContainer` | Satu-satunya pemanggil `Registry.resolve()`. Tanpa FastAPI |
+| `core/` | `ServerSettings`, `Registry[T]` | Tidak meng-import layer lain di `agent_api` |
+| `providers/` | satu modul + satu registry per jenis provider | Hanya dipakai `container.py` |
+| `api/` | `deps.py` (dependency bertipe), `errors.py` (exception → HTTP), `routes/` | `deps.py` satu-satunya pembaca `app.state`. Tidak meng-import `providers/` |
+| `services/` | logika aplikasi: run input, streaming, thread, project, artifact, auth, trace | Tidak meng-import `fastapi`/`starlette`. Error berupa exception domain |
+| `sandbox_runner/` | app FastAPI kedua untuk container `sandbox-runner` | Terpisah dari container service utama |
+
+Aturan di tabel dicek `server/tests/test_layers.py` lewat AST. Service yang perlu menolak input
+me-raise exception domain (`InvalidRunInputError`, `ProjectNotFoundError`, ...), dan `api/errors.py`
+memetakannya ke status HTTP.
+
+**Registry provider.** Implementasi yang bisa diganti lewat konfigurasi didaftarkan di
+`Registry[T]` (`core/registry.py`). Registry menyimpan factory `ServerSettings → T` di bawah
+sebuah key. Untuk provider yang punya resource, `T` adalah async context manager.
+
+```text
+providers/<jenis>.py
+  <jenis>_registry()            buat Registry, register(key, factory) per implementasi, freeze()
+  <jenis>_provider_key(settings) pilih key dari env yang sudah ada
+container.py
+  <jenis>_registry().resolve(<jenis>_provider_key(settings), settings)
+```
+
+| Jenis | Key | Dipilih dari | `T` |
+|---|---|---|---|
+| search | `firecrawl`, `none` | `FIRECRAWL_API_KEY` | `SearchBackend` |
+| sandbox | `remote`, `none` | `SANDBOX_URL` | context manager `Sandbox \| None` |
+| artifact store | `local` | (satu-satunya) | context manager `ArtifactStore` |
+
+Registrasi key ganda (`DuplicateProviderError`), registrasi setelah `freeze()`
+(`RegistryFrozenError`), dan key yang tidak dikenal (`UnknownProviderError`) menjadi error yang
+menyebut key yang tersedia. Registry dibuat oleh fungsi, bukan disimpan di variabel global dan
+diisi lewat decorator, jadi isinya terlihat di satu tempat dan test bisa membuat registry sendiri.
+Menambah implementasi berarti menulis satu factory dan satu baris `register` di modul jenisnya.
 
 ## Siklus Hidup
 
 ```mermaid
 sequenceDiagram
     participant U as uvicorn
-    participant A as create_app
+    participant A as create_app (main.py)
+    participant B as build_blueprint
     participant L as lifespan
+    participant C as build_container
     U->>A: create_app(settings)
-    A->>A: buat SkillRegistry, DataSourceRegistry (dari file, belum konek), toolkit, agent
-    A->>A: validasi agent default, pasang exception handler, CORS, dan router
+    A->>B: build_blueprint(settings, ...)
+    B->>B: SkillRegistry, DataSourceRegistry (dari file, belum konek)
+    B->>B: agent default + tool (search dari registry search), validasi agent default
+    A->>A: build_lifespan(blueprint), exception handler, CORS, dan router
     U->>L: startup
-    L->>L: SkillRegistry.load() (skill tidak valid dilewati)
-    L->>L: DataSourceRegistry.open() (paralel, yang gagal ditandai unavailable)
-    L->>L: LocalArtifactStore.prepare(), ModelFactory(settings)
-    L->>L: buka engine + CheckpointerProvider + StoreProvider (gagal cepat jika DB mati)
-    L->>L: open_sandbox (RemoteSandbox jika SANDBOX_URL diisi)
-    L->>L: ensure_database_migrated (gagal jika migrasi belum jalan)
-    L->>L: AgentRegistry(model_factory, checkpointer, store).load_all()
-    L->>L: ArtifactService, ThreadRepository(cleanups), ProjectService
-    L->>L: ProjectService.seed_builtin(BUILTIN_PROJECTS)
-    L->>L: simpan ke app.state
+    L->>C: async with build_container(blueprint)
+    C->>C: resolve provider sandbox dan artifact store
+    C->>C: SkillRegistry.load() (skill tidak valid dilewati)
+    C->>C: DataSourceRegistry.open() (paralel, yang gagal ditandai unavailable)
+    C->>C: buka engine + CheckpointerProvider + StoreProvider (gagal cepat jika DB mati)
+    C->>C: buka sandbox (RemoteSandbox jika SANDBOX_URL diisi) dan artifact store (prepare)
+    C->>C: ensure_database_migrated (gagal jika migrasi belum jalan)
+    C->>C: ModelFactory, AgentRegistry(model_factory, checkpointer, store).load_all()
+    C->>C: ArtifactService, ThreadRepository(cleanups), ProjectService.seed_builtin(...)
+    C-->>L: AppContainer (frozen)
+    L->>L: app.state.container = container
     Note over U,L: melayani request
     U->>L: shutdown
-    L->>L: tutup pool data source, client sandbox, pool store/checkpointer, dan engine
+    L->>C: keluar dari async with
+    C->>C: tutup artifact store, sandbox, pool store/checkpointer, engine, lalu data source
 ```
 
-- **Tidak ada side effect saat import.** `create_app()` tanpa argumen membaca `Settings()` saat
-  dipanggil. Entrypoint `python -m agent_api.run_service` memanggilnya setelah
+- **Dua tahap perakitan.** Graph agent harus sudah ada saat `create_app` (route dan kontrak
+  OpenAPI membaca `config_schema` agent), sedangkan database baru dibuka di lifespan. Karena itu
+  `build_blueprint` (sinkron, tanpa koneksi) menyiapkan agent dan registry, lalu `build_container`
+  (async context manager) membuka resource dan merakit service. Keduanya ada di `container.py`,
+  yang tidak meng-import FastAPI, jadi test bisa membangun container tanpa server
+  (`server/tests/test_container.py`).
+- **Data source ditutup walaupun startup gagal.** `build_container` menutup pool data source di
+  `finally`, jadi kegagalan membuka database tidak meninggalkan pool yang sudah terbuka.
+- **Tidak ada side effect saat import.** `create_app()` tanpa argumen membaca `ServerSettings()`
+  saat dipanggil. Entrypoint `python -m agent_api.run_service` memanggilnya setelah
   `configure_logging`.
 - **`load_all()`** menjalankan `agent.load()` dan meng-compile graph untuk model default. Agent
   yang gagal di tahap ini dicatat di log dan ditandai *unavailable* (503), sementara agent lain
   tetap berjalan.
-- **`app.state`** berisi `settings`, `default_agent_id`, `skill_registry`,
-  `data_source_registry`, `authenticator`,
-  `model_factory`, `registry`, `thread_repository`, `memory_repository`, `trace_repository`,
-  `project_service`, dan `artifact_service`. Route mengaksesnya lewat dependency bertipe di
-  `agent_api/dependencies.py` (`RegistryDep`, `ThreadRepositoryDep`, dan lainnya), bukan lewat
-  `request.app.state` langsung.
+- **`AppContainer`** (frozen dataclass) berisi `settings`, `default_agent_id`, `skill_registry`,
+  `data_source_registry`, `model_factory`, `agent_registry`, `authenticator`,
+  `thread_repository`, `project_service`, `artifact_service`, `memory_repository`, dan
+  `trace_repository`. `app.state` hanya berisi `container`. Route mengambil objeknya lewat
+  dependency bertipe di `agent_api/api/deps.py` (`RegistryDep`, `ThreadRepositoryDep`, dan
+  lainnya). Semua getter diturunkan dari `get_container`, satu-satunya pembaca `app.state`.
 - **Agent dibuat sebelum database ada.** Karena itu resource per run (workspace, penerbit artifact,
   sandbox) sampai ke tool lewat runtime context `HarnessContext`, bukan konstruktor (lihat
   [Workspace dan tool file](#workspace-dan-tool-file-f36)).
@@ -233,7 +303,7 @@ metadata setiap checkpoint. Dari situ:
 | `AgentStepLimitError` | 500, pesan step limit | `/invoke` yang melewati `AGENT_RECURSION_LIMIT` (`GraphRecursionError`). Di `/stream` menjadi frame `error` dengan pesan yang sama |
 | Exception lain | 500, `"Internal server error"` | Dicatat dengan `logger.exception` |
 
-Pemetaan ini ada di `agent_api/errors.py` (`DOMAIN_ERROR_STATUS`), dan subclass ikut terpetakan
+Pemetaan ini ada di `agent_api/api/errors.py` (`DOMAIN_ERROR_STATUS`), dan subclass ikut terpetakan
 lewat MRO. Selain handler 500, satu-satunya `except Exception` yang diizinkan ada di
 `AgentRegistry._load` (batas plugin agent) dan `StreamService.stream` (batas SSE).
 
@@ -250,7 +320,7 @@ Auth per user dengan JWT (FR-33), tanpa mode anonim: `JWT_SECRET` wajib diisi.
 - **Token** JWT HS256 berisi `sub` (= `user_id`), `role` (`user` atau `service`), `iat`, dan `exp`
   (`JWT_TTL_SECONDS`, default 12 jam). Tidak ada refresh token. Verifikasinya stateless: tanpa query
   database per request, jadi akun yang dihapus tetap bisa memakai tokennya sampai kedaluwarsa.
-- **`current_principal`** (`agent_api/dependencies.py`) dipasang per router di `create_app`, dan diminta
+- **`current_principal`** (`agent_api/api/deps.py`) dipasang per router di `create_app`, dan diminta
   lagi oleh route yang butuh `user_id` (`PrincipalDep`). FastAPI meng-cache dependency per request,
   jadi token diverifikasi sekali. Header yang tidak ada, token rusak, salah tanda tangan,
   kedaluwarsa, atau klaim tidak dikenal menjawab 401 dengan `WWW-Authenticate: Bearer`.
@@ -431,7 +501,7 @@ satu agent kode plus konfigurasi.
 
 - **Penyimpanan.** Tabel `projects` (`ProjectRepository`), dengan `skill_ids` dan `settings` sebagai
   JSONB. `scope = builtin` berarti `owner_id` kosong (dijaga check constraint).
-- **Akses** ada di `ProjectService` (`agent_api/projects.py`). Project milik user lain → 404,
+- **Akses** ada di `ProjectService` (`agent_api/services/projects.py`). Project milik user lain → 404,
   mengubah atau menghapus built-in → 403, dan agent yang tidak tersedia → 422. Menghapus project
   menghapus semua thread di dalamnya lebih dulu (`ThreadRepository.delete_project_threads`).
 - **`base_agent_id` tidak bisa diubah**, karena thread menyimpan `agent_id` di metadata checkpoint.
@@ -826,12 +896,12 @@ ke model sampai model menjawab tanpa tool call.
 `research-assistant` (`agents/research.py`) adalah `ToolCallingAgent` dengan `web_search`
 (Firecrawl Search API) dan `calculator` (numexpr).
 
-Tool `web_search` memakai `SearchBackend` async yang di-inject. `create_app` membuatnya dari
-`FIRECRAWL_API_KEY` (`build_search_backend`): `FirecrawlSearch` (satu `httpx.AsyncClient`,
-`POST /v2/search`, hanya hasil web tanpa scraping) jika key ada, atau `UnconfiguredSearch` jika
-kosong. Pada kasus kedua, tool menjawab "not configured" dan agent tetap berjalan. Error
-pencarian (koneksi, 401/402/429, respons rusak) menjadi `SearchError` → `ToolException`, lalu
-dikembalikan ke model.
+Tool `web_search` memakai `SearchBackend` async yang di-inject. `build_blueprint` mengambilnya
+dari registry search (`providers/search.py`, key dipilih dari `FIRECRAWL_API_KEY`):
+`FirecrawlSearch` (satu `httpx.AsyncClient`, `POST /v2/search`, hanya hasil web tanpa scraping)
+jika key ada, atau `UnconfiguredSearch` jika kosong. Pada kasus kedua, tool menjawab "not
+configured" dan agent tetap berjalan. Error pencarian (koneksi, 401/402/429, respons rusak)
+menjadi `SearchError` → `ToolException`, lalu dikembalikan ke model.
 
 ## Human-in-the-loop
 
@@ -996,7 +1066,7 @@ Image:
 | File | Target | Isi |
 |---|---|---|
 | `server/docker/Dockerfile` | `service` | `python -m agent_api.run_service`, juga dipakai service `migrate`. Package `agent-service-api` beserta library (`service`, `analytics`) |
-| `server/docker/Dockerfile` | `sandbox-runner` | Runner sandbox (F37, `python -m agent_api.run_sandbox_runner`), satu-satunya yang me-mount `docker.sock` |
+| `server/docker/Dockerfile` | `sandbox-runner` | Runner sandbox (F37, `python -m agent_api.sandbox_runner.run`), satu-satunya yang me-mount `docker.sock` |
 | `server/docker/Dockerfile` | `ui` | Dev console Streamlit. Library dengan extra `ui` saja, tanpa package server |
 | `server/docker/sandbox.Dockerfile` | – | Image eksekusi kode: Python + numpy, pandas, matplotlib |
 | `frontend/Dockerfile` | `web` | Build React, disajikan nginx unprivileged + proxy `/api` |
@@ -1051,9 +1121,11 @@ hanya punya `SELECT`. Service ini idempotent: tabel demo dibuat ulang setiap kal
   `e2e`.
 - **pytest memakai `--import-mode=importlib`.** Akibatnya file test tidak saling import, dan fake
   bersama disediakan lewat fixture.
-- **Aturan arsitektur dites otomatis:** layering per package (`tests/*/test_layering.py`), larangan
-  eksekusi kode di proses service (`tests/test_no_code_execution.py`, NFR-10), dan kontrak API
-  yang usang (`export_contracts --check`).
+- **Aturan arsitektur dites otomatis:** layering per package (`tests/*/test_layering.py`), library
+  tanpa lapisan HTTP (`tests/test_package_boundary.py`), layer `agent_api`
+  (`server/tests/test_layers.py`), larangan eksekusi kode di proses service
+  (`server/tests/test_no_code_execution.py`, NFR-10), dan kontrak API yang usang
+  (`export_contracts --check`).
 - **Eval:** `tests/evals/test_datasets.py` memvalidasi semua dataset dan menjalankan
   `evals/smoke.yaml` dengan FakeModel.
 - **Frontend dites dengan Vitest** (jsdom) dari `frontend/` (`corepack pnpm test`), dengan rekaman

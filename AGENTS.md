@@ -80,7 +80,13 @@ tests/         # test library, mirror struktur src/agent_service/
 conftest.py    # fixture bersama untuk tests/ dan server/tests/
 
 server/              # SERVER (lapisan HTTP, F51, ADR 0008)
-├── src/agent_api/   # FastAPI app, router, StreamService, auth, sandbox runner
+├── src/agent_api/   # lapisan HTTP, per layer (F52, docs/ARCHITECTURE.md § Layer agent_api)
+│   ├── main.py  lifespan.py  container.py   # create_app, lifespan, composition root
+│   ├── core/        # ServerSettings, Registry generik
+│   ├── providers/   # registry search, sandbox, artifact store
+│   ├── api/         # deps.py, errors.py, routes/
+│   ├── services/    # logika tanpa FastAPI: run input, streaming, thread, project, auth
+│   └── sandbox_runner/  # app kedua untuk container sandbox-runner
 ├── tests/           # test yang menjalankan app/runner, mirror src/agent_api/ (+ integration/)
 ├── config/          # datasources.yaml, catalogs/ (konfigurasi operator, di-mount ke container)
 └── docker/          # Dockerfile, sandbox.Dockerfile, demo/
@@ -124,6 +130,11 @@ agent_api ──► schema
 - `client/` dan `ui/` tidak boleh import `agents/`, `agent_api`, atau `llm/`. Keduanya bicara ke
   service hanya lewat HTTP.
 - Test yang menjalankan app FastAPI atau sandbox runner ada di `server/tests/`, bukan `tests/`.
+- **Layer `agent_api`** (dijaga `server/tests/test_layers.py`): `app.state` hanya disentuh
+  `lifespan.py` dan `api/deps.py`; `services/` tidak meng-import `fastapi`/`starlette`; `api/`
+  tidak meng-import `providers/`; `Registry.resolve()` hanya di `container.py`. Objek baru
+  dirakit di `container.py` dan dibaca route lewat dependency di `api/deps.py`. Service menolak
+  input dengan exception domain, yang dipetakan ke status HTTP di `api/errors.py`.
 
 **Batas layer Fase 2:**
 

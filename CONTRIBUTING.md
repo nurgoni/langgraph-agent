@@ -172,7 +172,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
    F08 · FR-7
 
    ## Cara Test
-   uv run pytest server/tests/test_streaming.py
+   uv run pytest server/tests/services/test_streaming.py
 
    ## Checklist (Definition of Done, AGENTS.md)
    - [ ] Prosedur 5 langkah + Review Mental Zen

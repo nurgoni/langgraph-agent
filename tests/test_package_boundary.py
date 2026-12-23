@@ -36,5 +36,5 @@ def test_library_never_imports_the_http_layer() -> None:
 
 
 def test_checker_detects_http_imports() -> None:
-    source = "import fastapi\nfrom agent_api.app import create_app\n"
+    source = "import fastapi\nfrom agent_api.main import create_app\n"
     assert imported_roots(source) >= {"fastapi", "agent_api"}
