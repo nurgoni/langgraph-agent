@@ -19,9 +19,15 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
    F48) ke agent-service.
 4. **Package server terpisah (F51).** Jalankan `uv sync` sekali (workspace baru). Entrypoint HTTP
    pindah: `python -m agent_api.run_service`, `python -m agent_api.export_contracts`, dan
-   `python -m agent_api.run_sandbox_runner` (sebelumnya `agent_service.*`). `run_migrate`,
+   `python -m agent_api.sandbox_runner.run` (sebelumnya `agent_service.*`). `run_migrate`,
    `manage`, dan `run_evals` tetap di `agent_service`. Konfigurasi di `server/config/`, Dockerfile di
    `server/docker/`. Kode yang meng-import `agent_service.service` harus memakai `agent_api`.
+5. **Layer server (F52).** Env var tidak berubah. Field server (host/port, JWT, CORS, sandbox
+   client, data source, artifact) pindah dari `agent_service.core.settings.Settings` ke
+   `agent_api.core.settings.ServerSettings`. Modul `agent_api` pindah ke layer:
+   `agent_api.app` → `agent_api.main`, `dependencies`/`errors`/`routes` → `agent_api.api.*`,
+   modul logika → `agent_api.services.*`, dan runner → `python -m agent_api.sandbox_runner.run`.
+   Service compose `migrate` tidak lagi butuh `JWT_SECRET`.
 
 ### Added
 
@@ -62,6 +68,12 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
   pindah ke `agent_service.memory.passwords`. Image Python dibangun dari
   `server/docker/Dockerfile` dengan context root, dan `.dockerignore` kini mengecualikan
   `frontend/`. Kontrak API tidak berubah.
+- **`agent_api` dipecah per layer dengan composition root** (F52,
+  [ADR 0008](docs/adr/0008-server-package-and-layers.md)): `core/` (`ServerSettings`, `Registry`
+  generik), `providers/` (registry search, sandbox, artifact store), `api/` (deps, errors,
+  routes), `services/`, dan `sandbox_runner/`. `container.py` merakit semua objek menjadi
+  `AppContainer` beku, dan `app.state` hanya berisi `container`. Aturan layer dicek oleh test
+  AST. Kontrak API tidak berubah.
 - Run yang melewati `recursion_limit` kini dijawab `/invoke` dengan 500 berisi pesan step limit, dan
   `/stream` dengan frame `error` berisi pesan yang sama, bukan `"Internal server error"`.
 - `demo-seed` mengisi setiap dataset demo dalam satu transaksi (F48). `docker compose up` yang
@@ -73,6 +85,8 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
 - Exception selain `ToolException` dari tool kembali menggagalkan run pada agent dengan tool file
   workspace. Sebelumnya `ToolNode` dengan `awrap_tool_call` mengubah semua exception menjadi pesan
   error, sehingga bug di tool tersembunyi.
+- Pool data source kini ditutup walaupun startup gagal setelah dibuka, misalnya karena database
+  tidak bisa dihubungi (F52).
 
 - Dokumentasi disinkronkan dengan `v0.7.0`: bagian umum `docs/ARCHITECTURE.md` (gambaran besar,
   layer, siklus hidup, error, client, deployment, testing), status dan fitur `README.md`, endpoint,

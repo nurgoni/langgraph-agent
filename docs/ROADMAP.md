@@ -66,7 +66,7 @@ Status: `todo` → `in-progress` → `done`. Perbarui kolom ini di PR yang menye
 | F49 | Kernel per thread | M8 | todo |
 | F50 | Plan & verify | M8 | todo |
 | F51 | Server package split | M8 | done |
-| F52 | Server layers & registries | M8 | todo |
+| F52 | Server layers & registries | M8 | done |
 
 ## Milestone & Rilis
 
@@ -2111,10 +2111,10 @@ Urutan: F47 → F39 → F48 → F51 → F52 → F49 → F50 → F40.
   ```text
   server/src/agent_api/
   ├── main.py  lifespan.py  container.py
-  ├── core/       registry.py, errors.py, security.py, settings.py (ServerSettings)
-  ├── api/        deps.py (satu-satunya pembaca app.state), routes/
+  ├── core/       registry.py, settings.py (ServerSettings)
+  ├── api/        deps.py (satu-satunya pembaca app.state), errors.py, routes/
   ├── services/   run_input, thread_access, streaming, threads, projects, artifacts, tracing,
-  │               converters
+  │               converters, auth
   ├── providers/  search.py, sandbox.py, artifact_store.py (registry per jenis)
   ├── contracts.py  run_service.py  export_contracts.py
   └── sandbox_runner/  main.py, settings.py, run.py
@@ -2123,9 +2123,9 @@ Urutan: F47 → F39 → F48 → F51 → F52 → F49 → F50 → F40.
 - **Catatan desain:**
   - `AppContainer` (frozen dataclass) hanya berisi objek scope process. `build_container` tidak
     meng-import FastAPI, jadi bisa dipakai test tanpa server.
-  - `Registry[T]` menyimpan factory `ServerSettings → AsyncContextManager[T]`. Duplikat, key asing,
-    dan registrasi setelah `freeze()` menjadi error yang menyebut key yang tersedia. Resolve hanya di
-    `build_container`.
+  - `Registry[T]` menyimpan factory `ServerSettings → T` (`T` berupa async context manager untuk
+    provider yang punya resource). Duplikat, key asing, dan registrasi setelah `freeze()` menjadi
+    error yang menyebut key yang tersedia. Resolve hanya di `container.py`.
   - `ServerSettings(Settings)`: field yang hanya dibaca `agent_api` pindah dari `Settings`
     library. Daftar final ditentukan dari pemakaian field di kode saat F52 dimulai.
   - Nama class (`ProjectService`, `ThreadRepository`, ...) tidak diubah.
@@ -2137,12 +2137,35 @@ Urutan: F47 → F39 → F48 → F51 → F52 → F49 → F50 → F40.
   5. `refactor(server): split agent_api into api, services, core and runner packages`
   6. `test(server): enforce server layer rules`
   7. `docs: describe agent_api layers and registries`
+- **Penyesuaian saat implementasi:**
+  - Kode bermakna (settings, registry, provider, container, lifespan, deps, error domain, test
+    layer) ditulis ulang user dari panduan agent. Perubahan mekanis (rename parameter test,
+    pemindahan file dan import di commit 5) dikerjakan agent.
+  - Commit 3 dan 4 digabung: `dependencies.py` harus membaca `app.state.container` di commit yang
+    sama dengan lifespan yang menulisnya, jika tidak, versi tengah tidak lolos test.
+  - Commit tambahan sebelum pemindahan: `refactor(server): raise a domain error for invalid run
+    input`. `run_input` me-raise `RequestValidationError` milik FastAPI, jadi tidak bisa masuk
+    `services/`. Kini `InvalidRunInputError`, diteruskan `api/errors.py` ke handler validasi
+    bawaan FastAPI (respons 422 identik).
+  - Factory registry bertipe `ServerSettings → T`, bukan selalu context manager, karena search
+    dibutuhkan agent yang dibangun sinkron sebelum lifespan. Perakitan menjadi dua tahap:
+    `build_blueprint` (saat `create_app`) dan `build_container` (di lifespan).
+  - `errors.py` ke `api/` (isinya handler FastAPI) dan `Authenticator` ke `services/auth.py`
+    (memakai repository user dan PyJWT), bukan `core/errors.py` dan `core/security.py`.
+  - `sandbox_runner.py` dipecah menjadi `settings.py`, `main.py`, dan `run.py`. Runner punya
+    `app.state` sendiri, jadi dikecualikan dari aturan `app.state`.
+  - Ditemukan dan diperbaiki: pool data source tidak ditutup jika startup gagal setelah dibuka.
+  - Kunci provider dipilih dari env yang sudah ada (`FIRECRAWL_API_KEY`, `SANDBOX_URL`), tanpa env
+    var baru.
 - **Acceptance criteria:**
-  - [ ] `app.state` hanya disentuh `lifespan.py` dan `api/deps.py` (dites).
-  - [ ] `services/` tidak meng-import `fastapi`/`starlette`, `api/` tidak meng-import
-        `providers/`, dan `resolve()` hanya dipanggil di `container.py` (dites).
-  - [ ] Registry: duplikat ditolak, `freeze` menolak registrasi, key asing menyebut daftar key.
-  - [ ] Kontrak API identik (`export_contracts --check`), dan e2e Compose hijau.
+  - [x] `app.state` hanya disentuh `lifespan.py` dan `api/deps.py` (`server/tests/test_layers.py`).
+  - [x] `services/` tidak meng-import `fastapi`/`starlette`, `api/` tidak meng-import
+        `providers/`, dan `resolve()` hanya dipanggil di `container.py` (dites, mutation check
+        6/6 terbunuh).
+  - [x] Registry: duplikat ditolak, `freeze` menolak registrasi, key asing menyebut daftar key
+        (`server/tests/core/test_registry.py`).
+  - [x] Kontrak API identik (`export_contracts --check`), 1353 passed, dan e2e Compose hijau
+        (22/22, 53 detik).
 - **Squash title:** `refactor(server): add container, registries and layers to agent-api (F52)`
 
 ### F49: Kernel per thread

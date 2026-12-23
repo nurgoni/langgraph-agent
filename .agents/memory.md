@@ -17,11 +17,10 @@ berulang ada di dev-time skill `.claude/skills/` (daftar di AGENTS.md § Dev-tim
 - **Fase:** v0.7.0 (M7 Files & Execution) dirilis 2026-11-18. PR release #46 ter-squash ke `main`;
   back-merge ke `develop` diselesaikan agent 2026-11-19 (`efe7364`, menunggu user push `develop`
   dan menghapus `release/v0.7.0` remote).
-- **Berikutnya:** M8 Analytics Core: F47 → F39 → F48 → **F51 → F52** → F49 → F50 → F40. F47, F39,
-  dan F48 sudah di-merge. **F51 selesai** (commit kode oleh user, dokumen menunggu commit, lalu
-  push/PR `feature/F51-server-package`). Berikutnya **F52** (container, registry, layer,
-  `ServerSettings`), dengan pola kerja yang sama: agent menyiapkan tooling dan panduan, user
-  menulis kodenya.
+- **Berikutnya:** M8 Analytics Core: F47 → F39 → F48 → F51 → F52 → **F49** → F50 → F40. F47, F39,
+  F48, dan F51 sudah di-merge. **F52 selesai** (commit 1–6 oleh user, dokumen menunggu commit,
+  lalu push/PR `feature/F52-server-layers`). Berikutnya **F49** (kernel per thread), di
+  `server/src/agent_api/sandbox_runner/` dan `agent_service/sandbox/`.
 - **Repo:** remote `origin` = `https://github.com/nurgoni/langgraph-boilerplate-agent.git`.
   User yang melakukan push. CLI `gh` tidak terpasang, jadi PR dibuka lewat web.
 - **Arsip:** Decision Log M0–M4 ada di
@@ -29,7 +28,7 @@ berulang ada di dev-time skill `.claude/skills/` (daftar di AGENTS.md § Dev-tim
   [archive/decision-log-m4-m5.md](archive/decision-log-m4-m5.md), dev-time skill + F32–F34 di
   [archive/decision-log-m6.md](archive/decision-log-m6.md), dan F35–F38 beserta entri pasca rilis
   v0.7.0 di [archive/decision-log-m7.md](archive/decision-log-m7.md).
-- **Terakhir diperbarui:** 2026-12-22 (F51 selesai, e2e 22/22)
+- **Terakhir diperbarui:** 2026-12-23 (F52 selesai, e2e 22/22)
 
 ## Aturan Kerja
 
@@ -73,6 +72,11 @@ Ringkasan pelajaran dari M0–M6 yang masih berlaku (detail di arsip dan entri f
   `server/src/agent_api/` + `server/tests/`. Semua `uv run` dari root. Test yang menjalankan app
   atau runner ditaruh di `server/tests/`. `tests/test_package_boundary.py` gagal jika library
   meng-import `agent_api` atau pustaka HTTP.
+- **Layer server (F52):** objek baru dirakit di `container.py` (`build_blueprint` jika dibutuhkan
+  agent sebelum lifespan, `build_container` jika butuh resource async), ditambahkan ke
+  `AppContainer`, lalu dibaca route lewat getter di `api/deps.py`. Provider yang bisa diganti
+  didaftarkan di registry `providers/<jenis>.py`. Service tanpa FastAPI: tolak input dengan
+  exception domain. `server/tests/test_layers.py` menjaga aturannya.
 - **Verifikasi:** mutation check (patahkan logika sebentar lewat Edit, pastikan test gagal, lalu
   kembalikan) untuk test yang lulus di percobaan pertama, tetapi jangan saat e2e Docker sedang
   build. Smoke test dengan model asli (Ollama `qwen3.5:9b`) adalah satu-satunya cara menangkap
@@ -120,6 +124,33 @@ Ringkasan pelajaran dari M0–M6 yang masih berlaku (detail di arsip dan entri f
   `\n\n` (dikecualikan), dan `check-yaml` butuh `--allow-multiple-documents` untuk lockfile pnpm.
 
 ## Decision Log
+
+### 2026-12-23: Layer dan registry server dari F52
+
+- **Pelaksanaan:** user menulis kode bermakna dari panduan agent per commit. Agent mengerjakan
+  perubahan mekanis (rename di test, pemindahan file dan import di commit 5) atas permintaan user,
+  karena tidak membantu pemahaman. Penyesuaian commit ada di ROADMAP § F52.
+- **Keputusan desain:**
+  - Factory registry `ServerSettings → T`; perakitan dua tahap (`build_blueprint` sinkron untuk
+    agent, `build_container` async CM untuk resource) karena agent harus ada saat `create_app`.
+  - `errors.py` di `api/`, `Authenticator` di `services/`. `core/` hanya `settings` dan `registry`.
+  - `InvalidRunInputError` menggantikan `RequestValidationError` di service; handler meneruskannya
+    ke handler validasi FastAPI supaya body 422 identik.
+  - Aturan layer dites lewat AST dengan perbandingan `==` (bukan "tidak ada pelanggar"), supaya
+    test juga gagal jika pemilik yang sah berhenti memakai `app.state`/`resolve()`.
+- **Hasil ukur:** 1353 pytest, pyrefly 0 error (19 suppressed, tidak bertambah), kontrak API
+  identik. Mutation check test layer 6/6 terbunuh. E2E Compose 22/22 (53 dtk), percobaan pertama.
+- **Pelajaran:**
+  - pyrefly sudah menolak penulisan field frozen dataclass, jadi tidak perlu test runtime (yang
+    malah butuh suppression).
+  - pyrefly tidak mempersempit tipe lewat variabel bool hasil `isinstance`; pakai `if not
+    isinstance(...): continue`.
+  - Untuk `field_errors` pydantic pakai `pydantic_core.ErrorDetails`, bukan `Mapping[str, object]`.
+  - Script pemindahan file: daftar file diambil dari isi folder, bukan dari dugaan (`test_projects.py`
+    ternyata ada di `routes/`). Backup dulu, lalu jalankan ulang dari backup jika gagal di tengah.
+  - `rm` dengan path dari variabel shell ditolak pemeriksaan keamanan; pakai path literal.
+  - Kode user sempat berisi docstring kosong (`""" """`) yang lolos semua cek. Periksa docstring
+    file yang ditulis ulang, karena ruff dan pyrefly tidak menangkapnya.
 
 ### 2026-12-22: Package server dari F51
 

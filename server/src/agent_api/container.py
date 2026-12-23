@@ -82,7 +82,7 @@ class AppBlueprint:
 
 @dataclass(frozen=True)
 class AppContainer:
-    """semua object scope process yang dipakai route. Dibuat sekali per lifespan, tidak berubah."""
+    """Semua object scope process yang dipakai route. Dibuat sekali per lifespan, tidak berubah."""
 
     settings: ServerSettings
     default_agent_id: str
@@ -152,7 +152,7 @@ def build_default_agents(
 
     Web search dari provider search, anggaran riwayat, `CONTEXT_MAX_TOKENS`, tool file workspace
     dengan batas `TOOL_OUTPUT_MAX_TOKENS`, batas kegagalan `TOOL_MAX_CONSECUTIVE_ERRORS`, dan tool
-    data dari `DATA_SOURCES_FILE`
+    data dari `DATA_SOURCES_FILE`.
     """
     search = search_registry().resolve(search_provider_key(settings), settings)
     data_access = DataAccess(data_sources, settings.sql_max_rows, settings.profile_exact_max_rows)
@@ -168,7 +168,17 @@ def build_default_agents(
 
 @asynccontextmanager
 async def build_container(blueprint: AppBlueprint) -> AsyncIterator[AppContainer]:
-    """ """
+    """Buka resource lifespan dan hasilkan `AppContainer`, lalu tutup semuanya saat keluar.
+
+    Args:
+        blueprint: Hasil `build_blueprint` dari `create_app`.
+
+    Yields:
+        Container beku berisi semua objek scope process.
+
+    Raises:
+        DatabaseNotMigratedError: Jika migrasi belum dijalankan.
+    """
     settings = blueprint.settings
     database_url = settings.database_url.get_secret_value()
     sandbox_context = sandbox_registry().resolve(sandbox_provider_key(settings), settings)
@@ -193,7 +203,7 @@ async def build_container(blueprint: AppBlueprint) -> AsyncIterator[AppContainer
 
 
 async def _assemble(blueprint: AppBlueprint, resources: _Resources) -> AppContainer:
-    """Rakit repository dan service dari resource yang sudah terbuka, lalu muat agent"""
+    """Rakit repository dan service dari resource yang sudah terbuka, lalu muat agent."""
     settings = blueprint.settings
     engine = resources.engine
     model_factory = ModelFactory(settings)
