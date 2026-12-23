@@ -1,7 +1,8 @@
 """Pemetaan exception domain ke response HTTP berbentuk `{"detail": str}` (NFR-6).
 
 Error validasi request (422 dari FastAPI) tetap memakai format bawaan: `detail` berupa list per
-field, supaya client bisa menandai field yang salah.
+field, supaya client bisa menandai field yang salah. `InvalidRunInputError` dari service memakai
+format yang sama.
 """
 
 import logging
@@ -9,6 +10,8 @@ from collections.abc import Mapping
 from typing import Final
 
 from fastapi import FastAPI, Request, status
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from agent_api.artifacts import ArtifactNotFoundError, ArtifactThreadConflictError
@@ -18,6 +21,7 @@ from agent_api.projects import (
     ProjectNotFoundError,
     ProjectReadOnlyError,
 )
+from agent_api.run_input import InvalidRunInputError
 from agent_api.thread_access import ThreadNotFoundError
 from agent_service.agents.errors import (
     AgentNotFoundError,
@@ -68,7 +72,22 @@ def register_exception_handlers(app: FastAPI) -> None:
     """
     for error_class in DOMAIN_ERROR_STATUS:
         app.add_exception_handler(error_class, handle_domain_error)
+    app.add_exception_handler(InvalidRunInputError, handle_invalid_run_input)
     app.add_exception_handler(Exception, handle_unexpected_error)
+
+
+async def handle_invalid_run_input(request: Request, exc: Exception) -> JSONResponse:
+    """Ubah `InvalidRunInputError` menjadi 422 yang sama persis dengan validasi body FastAPI.
+
+    Args:
+        request: Request yang gagal.
+        exc: `InvalidRunInputError` dari service.
+
+    Returns:
+        Response `{"detail": [error per field]}` dari handler bawaan FastAPI.
+    """
+    field_errors = exc.field_errors if isinstance(exc, InvalidRunInputError) else ()
+    return await request_validation_exception_handler(request, RequestValidationError(field_errors))
 
 
 async def handle_domain_error(request: Request, exc: Exception) -> JSONResponse:

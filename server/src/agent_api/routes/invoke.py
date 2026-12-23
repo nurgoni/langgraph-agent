@@ -102,7 +102,7 @@ async def invoke(
         AgentNotFoundError: Agent tidak terdaftar (404).
         AgentUnavailableError: Agent gagal dimuat (503).
         UnknownModelError: Model di luar allowlist (422).
-        RequestValidationError: `agent_config` tidak valid (422).
+        InvalidRunInputError: `agent_config` tidak valid (422).
         ThreadNotFoundError: Thread milik user, agent, atau project lain (404).
         ArtifactNotFoundError: Lampiran tidak ada atau milik user lain (404).
         ArtifactThreadConflictError: Lampiran sudah tertaut ke thread lain (409).

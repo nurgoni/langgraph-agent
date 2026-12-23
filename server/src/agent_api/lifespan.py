@@ -10,14 +10,14 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from fastapi import FastAPI
 
-from agent_api.container import AppBluePrint, build_container
+from agent_api.container import AppBlueprint, build_container
 
 logger = logging.getLogger(__name__)
 
 type Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
 
-def build_lifespan(blueprint: AppBluePrint) -> Lifespan:
+def build_lifespan(blueprint: AppBlueprint) -> Lifespan:
     """Buat lifespan yang membuka container dari `blueprint` selama app berjalan."""
 
     @asynccontextmanager

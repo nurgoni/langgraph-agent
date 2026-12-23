@@ -1,4 +1,16 @@
-""" """
+"""Registry provider generik: contract → registry → register → freeze → resolve (F52, ADR 0008).
+
+Satu `Registry` menyimpan factory untuk satu jenis provider (search, sandbox, artifact store),
+masing-masing di bawah sebuah key. Registry dibuat dan diisi oleh satu fungsi per jenis di
+`providers/`, lalu dibekukan, jadi isinya tidak berubah selama proses berjalan. `resolve()` hanya
+dipanggil di composition root (`container.py`).
+
+>>> registry = Registry[str]("greeting")
+>>> registry.register("hello", lambda settings: "hello")
+>>> registry.freeze()
+>>> registry.keys()
+['hello']
+"""
 
 from collections.abc import Callable
 

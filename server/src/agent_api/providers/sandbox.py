@@ -1,7 +1,7 @@
 """Provider sandbox eksekusi kode untuk tool `run_python` dan `run_shell` (F37, F52).
 
 Key: `remote` jika `SANDBOX_URL` diisi, selain itu `none`. Factory menghasilkan async context
-manager, karena client ke `sanbox-runner` dibuka dan ditutup bersama lifespan. Provider `none`
+manager, karena client ke `sandbox-runner` dibuka dan ditutup bersama lifespan. Provider `none`
 menghasilkan `None`, dan tool eksekusi tidak di bind ke agent.
 
 >>> settings = ServerSettings(_env_file=None, use_fake_model=True, jwt_secret="x" * 32)

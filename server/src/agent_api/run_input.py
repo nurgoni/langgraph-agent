@@ -5,13 +5,13 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 from uuid import UUID, uuid4
 
-from fastapi.exceptions import RequestValidationError
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.utils.uuid import uuid7
 from langgraph.types import Command, StateSnapshot
 from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic_core import ErrorDetails
 
 from agent_api.artifacts import ArtifactService, artifact_ref
 from agent_api.thread_access import ensure_thread_owner, is_new_thread, run_metadata
@@ -35,6 +35,26 @@ from agent_service.schema.requests import UserInput
 AGENT_CONFIG_LOCATION: Final = ("body", "agent_config")
 ARTIFACT_IDS_LOCATION: Final = ("body", "artifact_ids")
 ATTACHMENTS_ON_INTERRUPT_MESSAGE: Final = "Attachments cannot be sent as an answer to a question"
+
+
+class InvalidRunInputError(ValueError):
+    """Input run tidak lolos validasi, dengan error per field berformat validasi body FastAPI.
+
+    Service tidak meng-import FastAPI (F52). Layer HTTP mengubah error ini menjadi response 422
+    bawaan FastAPI (`handle_invalid_run_input`), jadi bentuk response ke client tidak berubah.
+    """
+
+    def __init__(self, field_errors: Sequence[ErrorDetails]) -> None:
+        """Simpan error per field.
+
+        Args:
+            field_errors: Error berformat pydantic (`type`, `loc`, `msg`, `input`), dengan `loc`
+                diawali lokasi di body request, misalnya `("body", "agent_config", "tone)`.
+        """
+        super().__init__(f"{len(field_errors)} invalid field(s) in the run input")
+        self.field_errors = tuple(field_errors)
+
+
 # Header respons run di OpenAPI, supaya tipe client hasil generate tahu cara membaca ID thread.
 # Any: bentuk bebas objek OpenAPI milik FastAPI.
 RUN_RESPONSE_HEADERS: Final[dict[str, dict[str, Any]]] = {
@@ -179,7 +199,7 @@ async def build_run_input(
         Input dan config run. `thread_id` yang kosong diisi UUID baru (FR-13).
 
     Raises:
-        RequestValidationError: Jika `agent_config` tidak lolos `config_schema` agent, atau ada
+        InvalidRunInputError: Jika `agent_config` tidak lolos `config_schema` agent, atau ada
             lampiran untuk jawaban interrupt (422).
         ThreadNotFoundError: Jika thread sudah ada tapi milik user, agent, atau project lain (404).
     """
@@ -228,7 +248,7 @@ async def build_attached_run_input(
     Raises:
         ArtifactNotFoundError: Lampiran tidak ada atau milik user lain (404).
         ArtifactThreadConflictError: Lampiran sudah tertaut ke thread lain (409).
-        RequestValidationError: `agent_config` tidak valid, atau lampiran untuk jawaban interrupt
+        InvalidRunInputError: `agent_config` tidak valid, atau lampiran untuk jawaban interrupt
             (422).
         ThreadNotFoundError: Thread milik user, agent, atau project lain (404).
     """
@@ -269,18 +289,18 @@ def parse_agent_config(agent: BaseAgent, raw_config: dict[str, JsonValue]) -> Ba
         Config yang sudah tervalidasi.
 
     Raises:
-        RequestValidationError: Berisi error per field dengan `loc` diawali
+        InvalidRunInputError: Berisi error per field dengan `loc` diawali
             `("body", "agent_config")`.
     """
     try:
         return agent.parse_config(raw_config)
     except ValidationError as error:
-        field_errors = []
+        field_errors: list[ErrorDetails] = []
         for field_error in error.errors(include_url=False):
             field_errors.append(
                 {**field_error, "loc": (*AGENT_CONFIG_LOCATION, *field_error["loc"])}
             )
-        raise RequestValidationError(field_errors) from error
+        raise InvalidRunInputError(field_errors) from error
 
 
 def _graph_input_for(
@@ -292,12 +312,12 @@ def _graph_input_for(
     `ChatMessage.artifacts`, dan path workspace-nya dibaca harness untuk model.
 
     Raises:
-        RequestValidationError: Jika ada lampiran untuk jawaban interrupt (422).
+        InvalidRunInputError: Jika ada lampiran untuk jawaban interrupt (422).
     """
     references = [] if attachments is None else list(attachments.references)
     if snapshot.interrupts:
         if references:
-            raise RequestValidationError(
+            raise InvalidRunInputError(
                 [
                     {
                         "type": "value_error",

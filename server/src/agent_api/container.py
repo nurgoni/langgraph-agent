@@ -69,7 +69,7 @@ class DefaultAgentNotRegisteredError(ValueError):
 
 
 @dataclass(frozen=True)
-class AppBluePrint:
+class AppBlueprint:
     """Bagian app yang dibangun sinkron saat `create_app`, sebelum lifespan berjalan."""
 
     settings: ServerSettings
@@ -115,7 +115,7 @@ def build_blueprint(
     default_agent_id: str = DEFAULT_AGENT_ID,
     builtin_projects: Sequence[BuiltinProject] = BUILTIN_PROJECTS,
     skill_registry: SkillRegistry | None = None,
-) -> AppBluePrint:
+) -> AppBlueprint:
     """Siapkan semua yang dibutuhkan sebelum lifespan, tanpa membuka koneksi.
 
     Args:
@@ -139,7 +139,7 @@ def build_blueprint(
         raise DefaultAgentNotRegisteredError(
             f"Default agent {default_agent_id!r} is not in registered agents {agent_ids}"
         )
-    return AppBluePrint(
+    return AppBlueprint(
         settings, tuple(agents), default_agent_id, tuple(builtin_projects), skills, data_sources
     )
 
@@ -167,7 +167,7 @@ def build_default_agents(
 
 
 @asynccontextmanager
-async def build_container(blueprint: AppBluePrint) -> AsyncIterator[AppContainer]:
+async def build_container(blueprint: AppBlueprint) -> AsyncIterator[AppContainer]:
     """ """
     settings = blueprint.settings
     database_url = settings.database_url.get_secret_value()
@@ -192,7 +192,7 @@ async def build_container(blueprint: AppBluePrint) -> AsyncIterator[AppContainer
         await blueprint.data_sources.close()
 
 
-async def _assemble(blueprint: AppBluePrint, resources: _Resources) -> AppContainer:
+async def _assemble(blueprint: AppBlueprint, resources: _Resources) -> AppContainer:
     """Rakit repository dan service dari resource yang sudah terbuka, lalu muat agent"""
     settings = blueprint.settings
     engine = resources.engine

@@ -1,7 +1,6 @@
 import pytest
-from agent_api.run_input import build_run_input, parse_agent_config
+from agent_api.run_input import InvalidRunInputError, build_run_input, parse_agent_config
 from agent_api.thread_access import ThreadNotFoundError
-from fastapi.exceptions import RequestValidationError
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -101,10 +100,10 @@ async def test_valid_agent_config_reaches_configurable(tone_agent: BaseAgent) ->
 
 
 def test_invalid_agent_config_reports_field_location(tone_agent: BaseAgent) -> None:
-    with pytest.raises(RequestValidationError) as error_info:
+    with pytest.raises(InvalidRunInputError) as error_info:
         parse_agent_config(tone_agent, {"max_words": "many", "unknown": 1})
 
-    locations = sorted(tuple(error["loc"]) for error in error_info.value.errors())
+    locations = sorted(tuple(error["loc"]) for error in error_info.value.field_errors)
     assert locations == [
         ("body", "agent_config", "max_words"),
         ("body", "agent_config", "unknown"),
@@ -112,7 +111,7 @@ def test_invalid_agent_config_reports_field_location(tone_agent: BaseAgent) -> N
 
 
 def test_default_config_schema_rejects_any_key(chatbot: ChatbotAgent) -> None:
-    with pytest.raises(RequestValidationError):
+    with pytest.raises(InvalidRunInputError):
         parse_agent_config(chatbot, {"temperature": 1})
 
 
