@@ -152,7 +152,7 @@ async def test_trace_failure_does_not_break_the_reply(
     async def database_down(*args: object) -> None:
         raise OperationalError("INSERT", {}, Exception("database is down"))
 
-    monkeypatch.setattr(app.state.trace_repository, "add_spans", database_down)
+    monkeypatch.setattr(app.state.container.trace_repository, "add_spans", database_down)
 
     response = await client.post("/chatbot/invoke", json={"message": "Halo"})
 

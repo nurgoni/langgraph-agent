@@ -44,7 +44,7 @@ def agents() -> list[BaseAgent]:
 
 
 def repository(app: FastAPI) -> UserMemoryRepository:
-    return app.state.memory_repository
+    return app.state.container.memory_repository
 
 
 async def test_memory_is_saved_after_text_approval_and_listed(client: AsyncClient) -> None:

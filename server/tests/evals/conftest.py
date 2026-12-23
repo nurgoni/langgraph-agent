@@ -20,7 +20,7 @@ async def eval_client(database_url: str) -> AsyncIterator[AgentClient]:
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         account = UserRecord(user_id="evals", username="evals", password_hash="", role="service")
-        token = app.state.authenticator.issue_token(account).access_token
+        token = app.state.container.authenticator.issue_token(account).access_token
         transport = ASGITransport(app=app)
         async with AgentClient(BASE_URL, access_token=token, async_transport=transport) as client:
             yield client

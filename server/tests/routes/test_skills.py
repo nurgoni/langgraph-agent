@@ -90,7 +90,7 @@ async def custom_skill_client(
     app = create_app(settings, agents=[ChatbotAgent()], skill_registry=registry)
     async with app.router.lifespan_context(app):
         user = UserRecord(user_id="user-a", username="user-a", password_hash="", role="user")
-        token = app.state.authenticator.issue_token(user).access_token
+        token = app.state.container.authenticator.issue_token(user).access_token
         async with AsyncClient(
             transport=ASGITransport(app=app),
             base_url="http://testserver",
@@ -134,6 +134,6 @@ async def test_startup_logs_invalid_skill(
 
     with caplog.at_level(logging.WARNING):
         async with app.router.lifespan_context(app):
-            assert app.state.skill_registry.list_skills() == []
+            assert app.state.container.skill_registry.list_skills() == []
 
     assert "Skipping invalid skill" in caplog.text

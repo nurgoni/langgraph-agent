@@ -64,7 +64,7 @@ def utc_now() -> datetime:
 class Authenticator:
     """Login dengan username/password, menerbitkan token, dan memverifikasi token.
 
-    Dibuat sekali di lifespan dan disimpan di `app.state.authenticator`.
+    Dibuat sekali di lifespan dan disimpan di `AppContainer.authenticator`.
     """
 
     def __init__(

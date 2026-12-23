@@ -340,7 +340,7 @@ async def model_client(
     app = create_app(settings, agents=[ChatbotAgent(), recorder], builtin_projects=builtins)
     async with app.router.lifespan_context(app):
         user = UserRecord(user_id="user-a", username="user-a", password_hash="", role="user")
-        token = app.state.authenticator.issue_token(user).access_token
+        token = app.state.container.authenticator.issue_token(user).access_token
         async with AsyncClient(
             transport=ASGITransport(app=app),
             base_url="http://testserver",

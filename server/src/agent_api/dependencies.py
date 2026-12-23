@@ -1,9 +1,12 @@
-"""Dependency FastAPI yang membaca objek service dari `app.state` dengan tipe yang jelas.
+"""Dependency FastAPI: object service dari `AppContainer`, dengan tipe yang jelas (F52).
+
+`get_container` satu-satunya yang membaca `app.state`. Getter lain menurunkan dari container,
+jadi route tidak pernah tahu dimana container disimpan.
 
 >>> from types import SimpleNamespace
->>> app = SimpleNamespace(state=SimpleNamespace(default_agent_id="chatbot"))
->>> get_default_agent_id(Request({"type": "http", "app": app}))
-'chatbot'
+>>> app = SimpleNamespace(state=SimpleNamespace(container="the-container"))
+>>> get_container(Request({"type": "http", "app": app}))
+'the-container'
 """
 
 from typing import Annotated
@@ -13,6 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from agent_api.artifacts import ArtifactService
 from agent_api.auth import Authenticator, InvalidTokenError, Principal
+from agent_api.container import AppContainer
 from agent_api.core.settings import ServerSettings
 from agent_api.projects import ProjectService
 from agent_api.threads import ThreadRepository
@@ -28,64 +32,72 @@ from agent_service.memory.user_memories import UserMemoryRepository
 bearer_scheme = HTTPBearer(auto_error=False, description="Access token dari `POST /auth/login`.")
 
 
-def get_settings(request: Request) -> ServerSettings:
-    """Ambil `ServerSettings` milik app yang sedang melayani request."""
-    return request.app.state.settings
+def get_container(request: Request) -> AppContainer:
+    """`AppContainer` yang dibuka lifespan. Satu-satunya pembaca `app.state` (F52)."""
+    return request.app.state.container
 
 
-def get_registry(request: Request) -> AgentRegistry:
-    """Ambil `AgentRegistry` yang dibuat di lifespan."""
-    return request.app.state.registry
+ContainerDep = Annotated[AppContainer, Depends(get_container)]
 
 
-def get_model_factory(request: Request) -> ModelFactory:
-    """Ambil `ModelFactory` yang dibuat di lifespan."""
-    return request.app.state.model_factory
+def get_settings(container: ContainerDep) -> ServerSettings:
+    """`ServerSettings` milik app."""
+    return container.settings
 
 
-def get_thread_repository(request: Request) -> ThreadRepository:
-    """Ambil `ThreadRepository` yang dibuat di lifespan."""
-    return request.app.state.thread_repository
+def get_registry(container: ContainerDep) -> AgentRegistry:
+    """`AgentRegistry` berisi semua agent."""
+    return container.agent_registry
 
 
-def get_project_service(request: Request) -> ProjectService:
-    """Ambil `ProjectService` yang dibuat di lifespan."""
-    return request.app.state.project_service
+def get_model_factory(container: ContainerDep) -> ModelFactory:
+    """`ModelFactory` milik app."""
+    return container.model_factory
 
 
-def get_skill_registry(request: Request) -> SkillRegistry:
-    """Ambil `SkillRegistry` yang dimuat di lifespan."""
-    return request.app.state.skill_registry
+def get_thread_repository(container: ContainerDep) -> ThreadRepository:
+    """`ThreadRepository` milik app."""
+    return container.thread_repository
 
 
-def get_memory_repository(request: Request) -> UserMemoryRepository:
-    """Ambil `UserMemoryRepository` yang dibuat di lifespan."""
-    return request.app.state.memory_repository
+def get_project_service(container: ContainerDep) -> ProjectService:
+    """`ProjectService` milik app."""
+    return container.project_service
 
 
-def get_trace_repository(request: Request) -> RunTraceRepository:
-    """Ambil `RunTraceRepository` yang dibuat di lifespan."""
-    return request.app.state.trace_repository
+def get_skill_registry(container: ContainerDep) -> SkillRegistry:
+    """`SkillRegistry` yang sudah dimuat."""
+    return container.skill_registry
 
 
-def get_artifact_service(request: Request) -> ArtifactService:
-    """Ambil `ArtifactService` yang dibuat di lifespan."""
-    return request.app.state.artifact_service
+def get_memory_repository(container: ContainerDep) -> UserMemoryRepository:
+    """`UserMemoryRepository` milik app."""
+    return container.memory_repository
 
 
-def get_data_source_registry(request: Request) -> DataSourceRegistry:
-    """Ambil `DataSourceRegistry` yang dibuka di lifespan."""
-    return request.app.state.data_source_registry
+def get_trace_repository(container: ContainerDep) -> RunTraceRepository:
+    """`RunTraceRepository` milik app."""
+    return container.trace_repository
 
 
-def get_default_agent_id(request: Request) -> str:
-    """Ambil ID agent default milik app."""
-    return request.app.state.default_agent_id
+def get_artifact_service(container: ContainerDep) -> ArtifactService:
+    """`ArtifactService` milik app."""
+    return container.artifact_service
 
 
-def get_authenticator(request: Request) -> Authenticator:
-    """Ambil `Authenticator` yang dibuat di lifespan."""
-    return request.app.state.authenticator
+def get_data_source_registry(container: ContainerDep) -> DataSourceRegistry:
+    """`DataSourceRegistry` yang sudah dibuka."""
+    return container.data_source_registry
+
+
+def get_default_agent_id(container: ContainerDep) -> str:
+    """ID agent default milik app."""
+    return container.default_agent_id
+
+
+def get_authenticator(container: ContainerDep) -> Authenticator:
+    """`Authenticator` milik app."""
+    return container.authenticator
 
 
 def current_principal(

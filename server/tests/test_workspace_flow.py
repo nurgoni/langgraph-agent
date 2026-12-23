@@ -24,7 +24,7 @@ CSV_CONTENT = b"region,total\nnorth,10\n"
 
 
 def artifact_service(app: FastAPI) -> ArtifactService:
-    return app.state.artifact_service
+    return app.state.container.artifact_service
 
 
 def workspace(app: FastAPI) -> Workspace:

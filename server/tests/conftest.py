@@ -103,7 +103,7 @@ def app(settings: ServerSettings, agents: list[BaseAgent]) -> FastAPI:
 def bearer_headers(app: FastAPI, user_id: str, role: UserRole = "user") -> dict[str, str]:
     """Header `Authorization` dengan token asli dari authenticator app, tanpa akun di database."""
     user = UserRecord(user_id=user_id, username=user_id, password_hash="", role=role)
-    token = app.state.authenticator.issue_token(user)
+    token = app.state.container.authenticator.issue_token(user)
     return {"Authorization": f"Bearer {token.access_token}"}
 
 
