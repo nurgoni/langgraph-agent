@@ -17,10 +17,9 @@ berulang ada di dev-time skill `.claude/skills/` (daftar di AGENTS.md § Dev-tim
 - **Fase:** v0.7.0 (M7 Files & Execution) dirilis 2026-11-18. PR release #46 ter-squash ke `main`;
   back-merge ke `develop` diselesaikan agent 2026-11-19 (`efe7364`, menunggu user push `develop`
   dan menghapus `release/v0.7.0` remote).
-- **Berikutnya:** M8 Analytics Core: F47 → F39 → F48 → F51 → F52 → **F49** → F50 → F40. F47, F39,
-  F48, dan F51 sudah di-merge. **F52 selesai** (commit 1–6 oleh user, dokumen menunggu commit,
-  lalu push/PR `feature/F52-server-layers`). Berikutnya **F49** (kernel per thread), di
-  `server/src/agent_api/sandbox_runner/` dan `agent_service/sandbox/`.
+- **Berikutnya:** M8 Analytics Core: F47 → F39 → F48 → F51 → F52 → F49 → **F50** → F40. Sampai
+  F52 sudah di-merge. **F49 selesai** (kode dari agent, menunggu commit user di
+  `feature/F49-thread-kernel`). Berikutnya **F50** (plan & verify).
 - **Repo:** remote `origin` = `https://github.com/nurgoni/langgraph-boilerplate-agent.git`.
   User yang melakukan push. CLI `gh` tidak terpasang, jadi PR dibuka lewat web.
 - **Arsip:** Decision Log M0–M4 ada di
@@ -28,7 +27,7 @@ berulang ada di dev-time skill `.claude/skills/` (daftar di AGENTS.md § Dev-tim
   [archive/decision-log-m4-m5.md](archive/decision-log-m4-m5.md), dev-time skill + F32–F34 di
   [archive/decision-log-m6.md](archive/decision-log-m6.md), dan F35–F38 beserta entri pasca rilis
   v0.7.0 di [archive/decision-log-m7.md](archive/decision-log-m7.md).
-- **Terakhir diperbarui:** 2026-12-23 (F52 selesai, e2e 22/22)
+- **Terakhir diperbarui:** 2026-12-23 (F49 selesai)
 
 ## Aturan Kerja
 
@@ -124,6 +123,40 @@ Ringkasan pelajaran dari M0–M6 yang masih berlaku (detail di arsip dan entri f
   `\n\n` (dikecualikan), dan `check-yaml` butuh `--allow-multiple-documents` untuk lockfile pnpm.
 
 ## Decision Log
+
+### 2026-12-23: Kernel per thread dari F49
+
+- **Keputusan user:** ipykernel + `jupyter_client`, TTL idle 900 detik, maksimal 4 kernel aktif,
+  workspace disalin utuh di setiap eksekusi. Kode ditulis agent (pola biasa, bukan pola F51/F52).
+- **Keputusan desain:**
+  - Runner menyusun `KernelSandbox`: Python dengan `session_id` (= `thread_id`) ke `KernelPool`,
+    selain itu ke `DockerSandbox` sekali pakai. `DockerEngine` memegang semua panggilan Docker API
+    dan `container_spec` (isolasi F37 di satu tempat).
+  - Sel dijalankan lewat `docker exec` `kernel_cell.py` di dalam container (transport `ipc`),
+    jadi runner tidak membuka port ke kernel. Timeout → `interrupt_request`; kernel yang tidak
+    idle dalam 5 detik, crash, atau `exec` yang menggantung → container dibuang.
+  - Semua kernel sibuk saat batas tercapai → `SandboxError` "busy" (bukan antrean). Kernel sisa
+    runner lama dihapus lewat label saat start. Menghapus thread memanggil `end_session` lewat
+    `SandboxSessionCleanup`; kegagalannya hanya di-log supaya hapus thread tetap 204.
+  - `session_id` maksimal 256 karakter dan di-URL-encode di `DELETE /sessions/{id:path}`.
+- **Hasil ukur:** probe: kernel siap 0,47 dtk setelah create, satu sel 0,4–1 dtk, interrupt
+  0,01–0,04 dtk dan state bertahan. Image sandbox 526 → 649 MB. 1391 pytest (dari 1353), pyrefly
+  0 error (19 suppressed). E2E Compose 23/23 (63 dtk). Mutation check 8/8 terbunuh (setelah test
+  kernel sibuk yang melewati TTL ditambahkan).
+- **Pelajaran:**
+  - Docker API `exec` lewat httpx bisa dipakai langsung: body `application/vnd.docker.raw-stream`
+    di-demux dengan `demux_logs` yang sama seperti log container. `PUT archive` bekerja pada
+    container yang sedang berjalan.
+  - Traceback ipykernel berisi kode warna ANSI; hapus sebelum dikirim ke model.
+  - Fake Docker di test harus memberi ID container yang selalu naik. ID yang dipakai ulang setelah
+    dihapus membuat test TTL lulus atau gagal secara salah.
+  - `@asynccontextmanager` dengan return `AsyncIterator` memberi warning deprecation pyrefly;
+    pakai `AsyncGenerator`. Warning yang sama di file F52 sudah ada sebelum F49.
+  - Script yang berjalan di dalam image (bukan package) dites dengan memuatnya lewat path, dan
+    konstanta yang harus sama dengan runner dijaga test paritas.
+  - Kernel menampilkan nilai ekspresi terakhir seperti notebook (`f.write()` → `1`). E2E pertama
+    gagal karena ekspektasi test, bukan kode. Sel di test diakhiri statement atau ekspresi yang
+    memang diharapkan tampil.
 
 ### 2026-12-23: Layer dan registry server dari F52
 
@@ -335,7 +368,6 @@ Sinkron dengan [PRD.md §11](../PRD.md#11-open-questions). Dijawab di Langkah 1 
 
 - No. 9: library PDF (F42).
 - No. 10: parser dokumen ingestion (F43).
-- No. 12: implementasi kernel per thread (F49).
 
 ## TODO Berikutnya
 

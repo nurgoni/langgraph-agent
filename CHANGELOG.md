@@ -28,9 +28,20 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
    `agent_api.app` → `agent_api.main`, `dependencies`/`errors`/`routes` → `agent_api.api.*`,
    modul logika → `agent_api.services.*`, dan runner → `python -m agent_api.sandbox_runner.run`.
    Service compose `migrate` tidak lagi butuh `JWT_SECRET`.
+6. **Kernel per thread (F49).** Bangun ulang image sandbox (`docker compose up -d --build`;
+   ipykernel menambah ±120 MB). Env var opsional untuk `sandbox-runner`:
+   `KERNEL_IDLE_TTL_SECONDS` (default `900`) dan `KERNEL_MAX_ACTIVE` (`4`). Runner kini stateful,
+   jadi jalankan satu replika. Tanpa migrasi.
 
 ### Added
 
+- Kernel Python per thread untuk `run_python` (F49, FR-61): variabel, import, dan DataFrame
+  bertahan antar pemanggilan di thread yang sama, dengan isolasi F37. Kernel (ipykernel, transport
+  ipc) berjalan di container berumur panjang yang dikelola `sandbox-runner`. Timeout
+  meng-interrupt sel tanpa menghapus variabel. Kernel dihentikan setelah idle
+  `KERNEL_IDLE_TTL_SECONDS`, saat `KERNEL_MAX_ACTIVE` tercapai (yang paling lama idle lebih
+  dulu), saat thread dihapus, atau saat kernel rusak, dan model diberi tahu saat memakai kernel
+  baru. Endpoint runner `DELETE /sessions/{id}`. `run_shell` tetap sekali pakai.
 - Data catalog sebagai semantic layer (F48, FR-60). File YAML opsional per data source
   (`catalog` di `datasources.yaml`, contoh di `catalogs/`) berisi deskripsi tabel dan kolom,
   metrik, dimensi, join, catatan kualitas, dan penanda kolom `pii`. Katalog divalidasi terhadap

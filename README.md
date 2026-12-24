@@ -9,8 +9,8 @@ kode yang sederhana, eksplisit, dan mudah dites (Zen of Python).
 
 > **Status:** `v0.7.0` (M7 Files & Execution) sudah dirilis. M8 Analytics Core sedang berjalan:
 > F47 (step budget & retry guard), F39 (data source read-only & primitif eksplorasi), F48
-> (data catalog), F51 (package server), dan F52 (layer & registry server) selesai, berikutnya
-> F49 (kernel per thread).
+> (data catalog), F51 (package server), F52 (layer & registry server), dan F49 (kernel Python
+> per thread) selesai, berikutnya F50 (plan & verify).
 > Lihat [docs/ROADMAP.md](docs/ROADMAP.md) untuk status per fitur dan
 > [.agents/memory.md](.agents/memory.md) untuk konteks terkini.
 
@@ -131,11 +131,14 @@ docker compose down              # hentikan (tambahkan -v untuk menghapus data P
   `web` (nginx) menyajikan build React dan meneruskan `/api/*` ke service, jadi browser tidak butuh
   CORS.
 - **Akun:** `docker compose exec agent-service python -m agent_service.manage create-user demo`.
-- **Sandbox kode (F37):** `sandbox-image` membangun image eksekusi (Python + pandas, numpy,
-  matplotlib) lalu selesai, dan `sandbox-runner` menjalankan satu container sekali pakai per
-  `run_python`/`run_shell`: tanpa jaringan, rootfs read-only, user non-root, 512 MB, 1 CPU, 128
+- **Sandbox kode (F37, F49):** `sandbox-image` membangun image eksekusi (Python + pandas, numpy,
+  matplotlib, ipykernel) lalu selesai. `sandbox-runner` menjalankan `run_python` di kernel Python
+  per thread (variabel bertahan antar pemanggilan, berhenti setelah idle
+  `KERNEL_IDLE_TTL_SECONDS`, maksimal `KERNEL_MAX_ACTIVE` kernel), dan `run_shell` di container
+  sekali pakai. Keduanya tanpa jaringan, rootfs read-only, user non-root, 512 MB, 1 CPU, 128
   proses, timeout `SANDBOX_TIMEOUT_SECONDS`. Hanya `sandbox-runner` yang me-mount `docker.sock`,
-  tanpa port di host; agent-service memanggilnya dengan `SANDBOX_TOKEN`.
+  tanpa port di host; agent-service memanggilnya dengan `SANDBOX_TOKEN`. Runner menyimpan peta
+  kernel di memori, jadi jalankan satu replika.
 - **Data source demo (F39):** `demo-seed` membuat database `demo_shop` dan `demo_sensors` serta
   user read-only `analyst_ro` (ganti lewat `DEMO_READONLY_USER`/`DEMO_READONLY_PASSWORD`), lalu
   selesai. Isinya dibuat ulang setiap kali stack dinyalakan. Untuk API di host:
@@ -184,6 +187,7 @@ menunjuk ke container itu sendiri.
 | `TOOL_OUTPUT_MAX_TOKENS` | tidak | Output tool lebih besar dari ini (default `4000` token) disimpan di workspace thread, dan model menerima cuplikan + path |
 | `SANDBOX_URL`, `SANDBOX_TOKEN` | tidak | URL service `sandbox-runner` dan token bersamanya. Kosong = tanpa `run_python`/`run_shell`. Compose mengisi `SANDBOX_URL` sendiri; `SANDBOX_TOKEN` default nilai dev yang tidak aman |
 | `SANDBOX_TIMEOUT_SECONDS` | tidak | Batas waktu satu eksekusi kode, default `60`, maksimum `600` |
+| `KERNEL_IDLE_TTL_SECONDS`, `KERNEL_MAX_ACTIVE` | tidak | Dibaca `sandbox-runner` (F49): kernel Python thread yang idle selama ini dihentikan (default `900`), dan paling banyak sekian kernel aktif (default `4`, yang paling lama idle dihentikan lebih dulu) |
 | `AGENT_RECURSION_LIMIT` | tidak | Batas langkah graph per run, default `50` (±24 putaran tool), minimum `4`. Run yang melewatinya berhenti dengan pesan step limit |
 | `TOOL_MAX_CONSECUTIVE_ERRORS` | tidak | Kegagalan beruntun satu tool di satu giliran sebelum tool itu tidak dijalankan lagi, default `3` |
 | `DATA_SOURCES_FILE` | tidak | Registry data source read-only, default `server/config/datasources.yaml` (relatif terhadap folder kerja, yaitu root repo). File tidak ada = tanpa data source. Setiap entri menyebut env var DSN-nya (`url_env`) |

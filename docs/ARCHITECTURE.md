@@ -25,7 +25,7 @@ Proses lain di stack Compose:
 ```text
 browser ──► web (nginx + React) ──/api──► agent-service ──► postgres (agent_service)
                                               ├──────────► postgres (demo_shop, demo_sensors, read-only)
-                                              ├──────────► sandbox-runner ──► Docker (container sekali pakai)
+                                              ├──────────► sandbox-runner ──► Docker (kernel per thread + container sekali pakai)
                                               └──────────► LLM OpenAI-compatible
 dev console Streamlit (ui) ─────────────────► agent-service
 ```
@@ -689,7 +689,7 @@ kolom, kardinalitas, dan alur penghapusan ada di [DATA_MODEL.md](DATA_MODEL.md).
   `pytest_asyncio_loop_factories`.
 
 Penghapusan thread memanggil `adelete_thread`, menghapus judulnya, lalu menjalankan setiap
-`ThreadDataCleanup` (artifact thread F35, workspace thread F36). Tidak ada foreign key, jadi
+`ThreadDataCleanup` (artifact thread F35, workspace thread F36, kernel Python thread F49). Tidak ada foreign key, jadi
 penghapusan berantai ini dilakukan aplikasi. `run_traces` sengaja tidak ikut terhapus (lihat
 [DATA_MODEL.md](DATA_MODEL.md#data-yang-tidak-ikut-terhapus)).
 
@@ -780,8 +780,54 @@ agent-service                                   sandbox-runner (satu-satunya den
 - **Persetujuan.** `ProjectSettings.tool_approval` diteruskan ke `configurable`. Dengan `always`,
   tool memanggil `interrupt()` berisi kodenya sebelum eksekusi; jawaban yang bukan persetujuan
   dikembalikan ke model. Default `never`, supaya job terjadwal (F41) tetap jalan tanpa user.
-- **Image.** `server/docker/sandbox.Dockerfile` (Python 3.12 + numpy, pandas, matplotlib dipin, `MPLBACKEND=Agg`,
-  HOME dan cache di `/tmp`). Library analisa tidak ada di image service.
+- **Image.** `server/docker/sandbox.Dockerfile` (Python 3.12 + numpy, pandas, matplotlib,
+  ipykernel, jupyter_client dipin, `MPLBACKEND=Agg`, HOME dan cache di `/tmp`). Library analisa
+  tidak ada di image service.
+
+### Kernel per thread (F49)
+
+`run_python` berjalan di kernel Python berumur panjang milik thread, sehingga variabel, import,
+dan DataFrame bertahan antar pemanggilan (FR-61, [ADR 0007](adr/0007-code-as-action-execution.md)).
+`run_shell` tetap memakai container sekali pakai.
+
+```text
+run_python ── ExecutionRequest(session_id = thread_id) ──► RemoteSandbox ──► POST /execute
+                                                                               │
+sandbox-runner: KernelSandbox ── python + session_id ──► KernelPool ◄──────────┘
+                     └── selain itu ──► DockerSandbox (sekali pakai, F37)
+KernelPool (peta sesi → container, lock per kernel)
+  ├─ kernel ada dan hidup?  ya → pakai             tidak → hapus yang mati / kedaluwarsa,
+  │                                                 usir idle tertua jika sudah KERNEL_MAX_ACTIVE,
+  │                                                 create + start container kernel (new_kernel)
+  ├─ put archive: seluruh workspace + .sandbox/cell.py
+  ├─ docker exec: python /opt/sandbox/kernel_cell.py <sel> <timeout>
+  │     └─ jupyter_client ──ipc (Unix socket)──► ipykernel di container yang sama
+  └─ archive /workspace → file baru/berubah → ExecutionResult(files, new_kernel)
+```
+
+- **Isolasi sama dengan F37.** Container kernel memakai `container_spec` yang sama: tanpa
+  jaringan, rootfs read-only, UID 10001, tanpa capability, 512 MB, 1 CPU, 128 proses. Tambahannya
+  `Init: true` (docker-init me-reap proses anak) dan label `agent-service.kernel`. Karena tidak ada
+  jaringan, ipykernel memakai transport `ipc`, dan sel dikirim lewat `docker exec` client
+  `kernel_cell.py` di container itu. Runner hanya memanggil Docker API, tidak pernah menjalankan
+  kode model.
+- **Timeout per sel.** Client sel mengirim `interrupt_request` lewat control channel saat
+  timeout, jadi sel berhenti tetapi variabel tetap ada. Jika kernel tidak kembali idle dalam
+  `KERNEL_INTERRUPT_GRACE_SECONDS` (5 detik), atau `docker exec` sendiri macet, container dihentikan.
+- **Umur kernel.** Kernel dihentikan saat idle melewati `KERNEL_IDLE_TTL_SECONDS` (default 900,
+  diperiksa setiap 60 detik dan saat sel berikutnya masuk), saat jumlah kernel mencapai
+  `KERNEL_MAX_ACTIVE` (default 4, yang paling lama idle lebih dulu; kernel yang sedang dipakai
+  tidak pernah diusir), saat thread dihapus (`SandboxSessionCleanup` → `DELETE /sessions/{id}`),
+  saat kernel mati (OOM, crash), atau saat tidak merespons interrupt. Kernel sisa runner
+  sebelumnya dihapus lewat label saat runner start.
+- **Kernel baru diberitahukan.** `ExecutionResult.new_kernel` membuat output tool diawali catatan
+  bahwa variabel lama tidak ada dan file workspace tetap tersedia. Workspace tetap sumber
+  kebenaran: seluruh workspace disalin masuk sebelum setiap sel (keputusan user F49), jadi file
+  yang dihapus dari workspace tetap ada di container sampai kernel dibuat ulang.
+- **Runner stateful.** Peta kernel ada di memori runner, jadi `sandbox-runner` harus satu replika.
+  Restart runner menghentikan semua kernel; pemanggilan berikutnya mendapat kernel baru.
+- **Biaya.** Kernel siap ±0,5 detik setelah container dibuat, dan satu sel ±0,4–1 detik
+  (`docker exec` + import jupyter_client). Image sandbox bertambah ±120 MB karena IPython.
 
 ### Data source (F39)
 

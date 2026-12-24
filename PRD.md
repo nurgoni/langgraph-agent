@@ -315,7 +315,8 @@ domain-agnostic: tidak ada nama domain di tool, prompt agent, atau skill.
   non-root, batas resource, timeout per eksekusi). Kernel dihentikan setelah idle
   (`KERNEL_IDLE_TTL_SECONDS`), saat batas kernel aktif tercapai (`KERNEL_MAX_ACTIVE`, yang paling
   lama idle lebih dulu), atau saat thread dihapus. Model diberi tahu saat memakai kernel baru.
-  Workspace tetap sumber kebenaran. `run_shell` tetap sekali pakai.
+  Workspace tetap sumber kebenaran. `run_shell` tetap sekali pakai. Default: TTL 900 detik,
+  maksimal 4 kernel (F49).
 - **FR-62** Rencana dan verifikasi. Tool harness `update_plan` menyimpan rencana yang dibuat dan
   direvisi model di state thread, dan rencana itu disisipkan ke system prompt setiap giliran. Agent
   yang mengaktifkannya menjalankan langkah verifikasi sebelum jawaban akhir: angka berasal dari
@@ -593,5 +594,9 @@ Rincian fitur per milestone, urutan eksekusi, dan rencana commit ada di
     tabel? (F39)~~ **Terjawab (2026-11-26):** exact sampai `PROFILE_EXACT_MAX_ROWS` (perkiraan
     `reltuples`), di atasnya `TABLESAMPLE SYSTEM` dengan sampel sekitar batas itu. Output menandai
     hasil sampel, karena nilai langka (outlier) bisa terlewat.
-12. Implementasi kernel per thread: Jupyter kernel lewat `jupyter_client`, atau REPL server kecil
-    buatan sendiri di image sandbox? (F49)
+12. ~~Implementasi kernel per thread: Jupyter kernel lewat `jupyter_client`, atau REPL server kecil
+    buatan sendiri di image sandbox? (F49)~~ **Terjawab (2026-12-23):** ipykernel + jupyter_client
+    di image sandbox, transport `ipc` (Unix socket, karena container tanpa jaringan). Runner
+    mengirim sel lewat `docker exec` client sel di container kernel, dan timeout meng-interrupt
+    sel lewat control channel. TTL idle 15 menit dan maksimal 4 kernel, workspace disalin penuh
+    setiap sel.
