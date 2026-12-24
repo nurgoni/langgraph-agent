@@ -128,7 +128,7 @@ services:
     restart: unless-stopped
 
   # Image eksekusi kode (F37). Service ini hanya membangun image lalu selesai; runner membuat
-  # container sekali pakai dari image ini untuk setiap eksekusi.
+  # container sekali pakai (run_shell) dan container kernel per thread (run_python, F49) darinya.
   sandbox-image:
     build:
       context: server/docker
@@ -148,6 +148,9 @@ services:
     environment:
       SANDBOX_TOKEN: *sandbox-token
       SANDBOX_IMAGE: agent-service-sandbox:local
+      # Kernel Python per thread (F49): umur idle (detik) dan jumlah kernel aktif.
+      KERNEL_IDLE_TTL_SECONDS: ${KERNEL_IDLE_TTL_SECONDS:-900}
+      KERNEL_MAX_ACTIVE: ${KERNEL_MAX_ACTIVE:-4}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

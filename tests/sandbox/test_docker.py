@@ -15,6 +15,7 @@ from agent_service.sandbox.docker import (
     LOG_HEADER,
     STDERR_STREAM,
     STDOUT_STREAM,
+    DockerEngine,
     DockerSandbox,
     pack_files,
     unpack_files,
@@ -80,7 +81,7 @@ def sandbox_for(docker: FakeDocker) -> DockerSandbox:
     client = httpx.AsyncClient(
         transport=httpx.MockTransport(docker.handle), base_url="http://docker"
     )
-    return DockerSandbox(client, "sandbox:test")
+    return DockerSandbox(DockerEngine(client), "sandbox:test")
 
 
 async def test_container_is_locked_down() -> None:
@@ -146,7 +147,7 @@ async def test_container_is_removed_when_docker_fails_midway() -> None:
         transport=httpx.MockTransport(failing_start), base_url="http://docker"
     )
     with pytest.raises(SandboxError, match="The sandbox failed"):
-        await DockerSandbox(client, "sandbox:test").execute(
+        await DockerSandbox(DockerEngine(client), "sandbox:test").execute(
             ExecutionRequest(language="python", code="1")
         )
 

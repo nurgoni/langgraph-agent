@@ -389,6 +389,75 @@ def test_sandbox_blocks_network_stops_loops_and_returns_files(stack: ComposeStac
     assert result["files"] == {"out.csv": ",0\na,4\nb,6\n"}
 
 
+# Dijalankan di container sandbox-runner: kernel Python per thread di Docker asli (F49).
+KERNEL_SCRIPT = """
+import asyncio, json, os
+from agent_service.sandbox.model import ExecutionRequest
+from agent_service.sandbox.remote import RemoteSandbox
+
+ISOLATION = '''
+import os, socket
+try:
+    socket.create_connection(("1.1.1.1", 80), timeout=3)
+    network = "reachable"
+except OSError:
+    network = "blocked"
+try:
+    open("/etc/kernel-probe", "w")
+    rootfs = "writable"
+except OSError:
+    rootfs = "read-only"
+print(network, rootfs, os.getuid())
+'''
+
+def cell(session, code, timeout=30):
+    return ExecutionRequest(
+        language="python", code=code, session_id=session, timeout_seconds=timeout
+    )
+
+async def main():
+    async with RemoteSandbox("http://localhost:8080", os.environ["SANDBOX_TOKEN"]) as sandbox:
+        first = await sandbox.execute(cell("e2e-a", "import pandas as pd\\nx = 41"))
+        write = "print(x + 1)\\n_ = open('k.txt', 'w').write('k')\\nx * 2"
+        second = await sandbox.execute(cell("e2e-a", write))
+        other = await sandbox.execute(cell("e2e-b", "print(x)"))
+        isolation = await sandbox.execute(cell("e2e-a", ISOLATION))
+        loop = await sandbox.execute(cell("e2e-a", "while True:\\n    pass", timeout=3))
+        after_loop = await sandbox.execute(cell("e2e-a", "print(x)"))
+        await sandbox.end_session("e2e-a")
+        restarted = await sandbox.execute(cell("e2e-a", "print(x)"))
+        await sandbox.end_session("e2e-a")
+        await sandbox.end_session("e2e-b")
+    print(json.dumps({
+        "new_kernel": [first.new_kernel, second.new_kernel, other.new_kernel],
+        "second": [second.stdout.strip(), sorted(second.files)],
+        "other": [other.exit_code, "NameError" in other.stderr],
+        "isolation": isolation.stdout.strip(),
+        "loop": [loop.timed_out, loop.exit_code],
+        "after_loop": after_loop.stdout.strip(),
+        "restarted": [restarted.new_kernel, restarted.exit_code, "NameError" in restarted.stderr],
+    }))
+
+asyncio.run(main())
+"""
+
+
+def test_python_kernel_keeps_state_per_thread_with_f37_isolation(stack: ComposeStack) -> None:
+    """Acceptance F49 di Docker asli: state per thread, tidak bocor antar thread, isolasi F37."""
+    output = stack.compose(
+        "exec", "-T", "sandbox-runner", "python", "-c", KERNEL_SCRIPT, timeout=300
+    )
+
+    result = json.loads(output.strip().splitlines()[-1])
+    assert result["new_kernel"] == [True, False, True]
+    assert result["second"] == ["42\n82", ["k.txt"]]
+    assert result["other"] == [1, True]
+    assert result["isolation"] == "blocked read-only 10001"
+    assert result["loop"] == [True, None]
+    assert result["after_loop"] == "41"
+    assert result["restarted"] == [True, 1, True]
+
+
 def test_service_container_has_no_docker_access(stack: ComposeStack) -> None:
     """Hanya sandbox-runner yang memegang docker.sock (keputusan user F37)."""
     script = "import os; print(os.path.exists('/var/run/docker.sock'))"

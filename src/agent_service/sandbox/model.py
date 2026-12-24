@@ -1,7 +1,8 @@
-"""Model satu eksekusi sandbox: permintaan dan hasilnya (FR-49).
+"""Model satu eksekusi sandbox: permintaan dan hasilnya (FR-49, FR-61).
 
 Model yang sama menjadi body HTTP antara agent-service (`RemoteSandbox`) dan `sandbox-runner`,
-jadi isi file dikirim sebagai base64.
+jadi isi file dikirim sebagai base64. Python dengan `session_id` dijalankan di kernel berumur
+panjang milik sesi itu (F49), sedangkan yang lain di container sekali pakai (F37).
 
 >>> request = ExecutionRequest(language="python", code="print(1)", files={"a.txt": b"hi"})
 >>> request.model_dump(mode="json")["files"]
@@ -17,6 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field
 type Language = Literal["python", "shell"]
 
 MAX_CODE_CHARS: Final = 100_000
+# Session ID adalah thread ID, yang di schema API hanya dibatasi panjang minimum.
+MAX_SESSION_ID_CHARS: Final = 256
 # Batas total isi file yang disalin masuk atau keluar dari satu eksekusi.
 TRANSFER_MAX_BYTES: Final = 50 * 1024 * 1024
 # Isi file tetap bytes di Python, dan menjadi base64 hanya saat dikirim sebagai JSON.
@@ -32,6 +35,12 @@ class ExecutionRequest(BaseModel):
     code: str = Field(min_length=1, max_length=MAX_CODE_CHARS)
     files: dict[str, bytes] = Field(default_factory=dict)
     timeout_seconds: int = Field(default=60, ge=1)
+    session_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_SESSION_ID_CHARS,
+        description="Sesi pemilik kernel Python (thread ID). Kosong: container sekali pakai.",
+    )
 
 
 class ExecutionResult(BaseModel):
@@ -45,6 +54,10 @@ class ExecutionResult(BaseModel):
     timed_out: bool = False
     output_truncated: bool = False
     files: dict[str, bytes] = Field(default_factory=dict)
+    new_kernel: bool = Field(
+        default=False,
+        description="Eksekusi berjalan di kernel baru: variabel eksekusi sebelumnya hilang.",
+    )
 
 
 class SandboxError(RuntimeError):
@@ -61,5 +74,13 @@ class Sandbox(Protocol):
 
         Raises:
             SandboxError: Jika eksekusi tidak bisa dimulai atau diselesaikan.
+        """
+        ...
+
+    async def end_session(self, session_id: str) -> None:
+        """Hentikan kernel milik sesi, jika ada (F49). Sesi tanpa kernel diabaikan.
+
+        Raises:
+            SandboxError: Jika sandbox tidak bisa dihubungi.
         """
         ...

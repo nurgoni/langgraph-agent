@@ -85,3 +85,31 @@ async def test_unreachable_runner_is_a_sandbox_error() -> None:
     async with RemoteSandbox("http://127.0.0.1:9", TOKEN) as sandbox:
         with pytest.raises(SandboxError, match="Cannot reach the sandbox runner"):
             await sandbox.execute(ExecutionRequest(language="python", code="1"))
+
+
+async def test_python_sessions_reach_the_sandbox(
+    runner: FastAPI, fake_sandbox: FakeSandbox
+) -> None:
+    async with remote(runner) as sandbox:
+        await sandbox.execute(ExecutionRequest(language="python", code="x = 1", session_id="t1"))
+
+    assert fake_sandbox.requests[0].session_id == "t1"
+
+
+async def test_ending_a_session_stops_its_kernel(
+    runner: FastAPI, fake_sandbox: FakeSandbox
+) -> None:
+    """F49: thread ID dikirim apa adanya, termasuk karakter yang harus di-encode di path."""
+    async with remote(runner) as sandbox:
+        await sandbox.end_session("t1")
+        await sandbox.end_session("a/b c")
+
+    assert fake_sandbox.ended_sessions == ["t1", "a/b c"]
+
+
+async def test_ending_a_session_needs_the_token(runner: FastAPI, fake_sandbox: FakeSandbox) -> None:
+    async with remote(runner, token="wrong") as sandbox:
+        with pytest.raises(SandboxError, match="status 401"):
+            await sandbox.end_session("t1")
+
+    assert fake_sandbox.ended_sessions == []
