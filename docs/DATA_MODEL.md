@@ -325,7 +325,9 @@ DELETE /threads/{id}  (atau route agent/project)
        ├─ checkpointer.adelete_thread   → checkpoints, checkpoint_blobs, checkpoint_writes
        ├─ thread_metadata.delete        → thread_metadata
        ├─ ArtifactService.delete_thread_data → artifacts (baris) + file di ArtifactStore
-       └─ PostgresWorkspace.delete_thread_data → workspace_files
+       ├─ PostgresWorkspace.delete_thread_data → workspace_files
+       └─ SandboxSessionCleanup.delete_thread_data → kernel Python thread di sandbox-runner (F49,
+          bukan data database; gagal menghubungi runner hanya dicatat, kernel berhenti setelah TTL)
 
 DELETE /projects/{id}
   ├─ ThreadRepository.delete_project_threads → _remove(...) untuk setiap thread project milik user

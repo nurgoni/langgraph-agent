@@ -1,9 +1,13 @@
-"""Tool `run_python` dan `run_shell` (FR-49, NFR-10, F37): kode model dijalankan di sandbox.
+"""Tool `run_python` dan `run_shell` (FR-49, FR-61, NFR-10, F37, F49): kode model di sandbox.
 
 Kode tidak pernah dijalankan di proses service. Tool menyalin seluruh workspace thread ke
 `/workspace` sandbox, menjalankan kode lewat `Sandbox` dari runtime context, lalu menyimpan file
 yang baru atau berubah kembali ke workspace. Jika project mewajibkan persetujuan
 (`ProjectSettings.tool_approval = "always"`), user ditanya lewat `interrupt()` sebelum eksekusi.
+
+`run_python` memakai kernel milik thread (sesi = thread ID), jadi variabel bertahan antar
+pemanggilan. Saat kernel baru dibuat, output memberi tahu model bahwa variabel lama hilang dan file
+workspace tetap ada. `run_shell` tetap sekali pakai.
 
 Exit code bukan nol dan timeout dikembalikan sebagai `ToolMessage` berstatus `"error"` (FR-59),
 supaya `ToolFailureGuard` menghitungnya tanpa mencocokkan teks. Isinya tetap observasi lengkap.
@@ -42,6 +46,10 @@ ERROR_STATUS: Final = "error"
 EXECUTION_LEAD_WORDS: Final = APPROVAL_LEAD_WORDS | {"run", "execute", "jalankan"}
 CODE_FENCES: Final[Mapping[Language, str]] = {"python": "python", "shell": "sh"}
 SANDBOX_UNAVAILABLE_TEXT: Final = "Code execution is not available in this conversation."
+NEW_KERNEL_TEXT: Final = (
+    "[This ran in a new Python kernel: variables and imports from earlier run_python calls are "
+    "not defined. Workspace files are still available.]"
+)
 # Teks yang dilihat user (pertanyaan interrupt) berbahasa Inggris, sama seperti teks UI lain.
 APPROVAL_QUESTION: Final = (
     "Run this {language} code in the sandbox?\n\n```{fence}\n{code}\n```\n\n"
@@ -74,8 +82,11 @@ def render_result(result: ExecutionResult, saved: list[str], skipped: list[str])
     4
     <BLANKLINE>
     Files saved to the workspace: chart.png
+    >>> render_result(ExecutionResult(exit_code=0, new_kernel=True), [], []).startswith("[This")
+    True
     """
-    lines = [_status_line(result)]
+    lines = [NEW_KERNEL_TEXT] if result.new_kernel else []
+    lines.append(_status_line(result))
     if result.stdout:
         lines.append(f"stdout:\n{result.stdout}")
     if result.stderr:
@@ -101,23 +112,29 @@ def create_execution_tools(timeout_seconds: int) -> list[BaseTool]:
 
     @tool(RUN_PYTHON_TOOL_NAME)
     async def run_python(code: str, runtime: ToolRuntime[HarnessContext]) -> str | ToolMessage:
-        """Run Python code in an isolated sandbox without internet access.
+        """Run Python code in a persistent kernel for this conversation, without internet access.
+
+        Variables, imports, and loaded data stay defined between run_python calls, so build an
+        analysis step by step instead of repeating earlier code. The value of the last line is
+        shown, like in a notebook. If the output says a new kernel was started, earlier variables
+        are gone: load them again from workspace files.
 
         The working directory contains every file in the conversation workspace, and files you
         write there are saved back to the workspace. pandas, numpy, and matplotlib are installed;
         save charts with matplotlib to a file such as "chart.png", then share it with share_file.
 
         Args:
-            code: Complete Python script to run. Print the results you need.
+            code: Python code to run in the kernel. Print or end with the results you need.
         """
         return await _run(RUN_PYTHON_TOOL_NAME, "python", code, runtime, timeout_seconds)
 
     @tool(RUN_SHELL_TOOL_NAME)
     async def run_shell(command: str, runtime: ToolRuntime[HarnessContext]) -> str | ToolMessage:
-        """Run a shell command in an isolated sandbox without internet access.
+        """Run a shell command in a fresh, isolated sandbox without internet access.
 
-        The working directory contains every file in the conversation workspace, and files
-        written there are saved back to the workspace.
+        Each call starts clean and does not share variables with run_python. The working
+        directory contains every file in the conversation workspace, and files written there are
+        saved back to the workspace.
 
         Args:
             command: Shell command or short script, run with sh.
@@ -155,6 +172,7 @@ async def _run(
         code=code,
         files=await _workspace_files(scope),
         timeout_seconds=timeout_seconds,
+        session_id=scope.thread_id if language == "python" else None,
     )
     try:
         result = await sandbox.execute(request)

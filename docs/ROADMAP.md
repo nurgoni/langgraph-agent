@@ -63,7 +63,7 @@ Status: `todo` → `in-progress` → `done`. Perbarui kolom ini di PR yang menye
 | F46 | OpenAI-compatible endpoint | M11 | todo |
 | F47 | Step budget & retry guard | M8 | done |
 | F48 | Data catalog | M8 | done |
-| F49 | Kernel per thread | M8 | todo |
+| F49 | Kernel per thread | M8 | done |
 | F50 | Plan & verify | M8 | todo |
 | F51 | Server package split | M8 | done |
 | F52 | Server layers & registries | M8 | done |
@@ -2172,14 +2172,19 @@ Urutan: F47 → F39 → F48 → F51 → F52 → F49 → F50 → F40.
 
 - **Branch:** `feature/F49-thread-kernel`
 - **FR:** FR-61, [ADR 0007](adr/0007-code-as-action-execution.md)
-- **File:** `sandbox/` (`KernelManager` di runner, protokol kernel, `RemoteSandbox`),
-  `docker/sandbox.Dockerfile`, `sandbox/runner.py`, `harness/tools/execute.py` (`run_python`
-  stateful), `service/` (hentikan kernel saat thread dihapus), `compose.yaml`, `tests/` (+ e2e)
-- **Langkah 1 (klarifikasi):**
-  - PRD §11 no. 12: implementasi kernel (Jupyter kernel lewat `jupyter_client`, atau REPL server
-    kecil buatan sendiri).
-  - Nilai `KERNEL_IDLE_TTL_SECONDS` dan `KERNEL_MAX_ACTIVE`.
-  - Sinkronisasi workspace: salin saat kernel dibuat lalu per eksekusi, atau cara lain.
+- **File:** `sandbox/kernels.py` (`KernelPool`, `KernelSandbox`), `sandbox/docker.py`
+  (`DockerEngine`), `sandbox/model.py`, `sandbox/remote.py`, `sandbox/fake.py`,
+  `server/docker/sandbox/kernel_cell.py`, `server/docker/sandbox.Dockerfile`,
+  `server/src/agent_api/sandbox_runner/` (`main.py`, `settings.py`),
+  `server/src/agent_api/services/sandbox_sessions.py`, `server/src/agent_api/container.py`,
+  `harness/tools/execute.py`, `compose.yaml`, `.env.example`, `tests/` dan `server/tests/` (+ e2e)
+- **Langkah 1 (keputusan user, 2026-12-23):**
+  - PRD §11 no. 12: **ipykernel + `jupyter_client`** (bukan REPL buatan sendiri), karena output,
+    error, dan interrupt sudah ditangani protokol Jupyter.
+  - `KERNEL_IDLE_TTL_SECONDS` = 900 (15 menit) dan `KERNEL_MAX_ACTIVE` = 4.
+  - Sinkronisasi workspace: **salin seluruh workspace di setiap eksekusi**, seperti F37. Kode
+    di kernel selalu melihat file terbaru, termasuk yang ditulis `run_sql` atau `write_file`.
+  - Pola kerja: agent menulis kode (pola biasa), user me-review dan membuat commit.
 - **Catatan desain:**
   - Satu container berumur panjang per thread, dengan isolasi yang sama seperti F37: tanpa
     jaringan, rootfs read-only, non-root, tanpa capability, batas memori, CPU, dan proses.
@@ -2198,12 +2203,32 @@ Urutan: F47 → F39 → F48 → F51 → F52 → F49 → F50 → F40.
   3. `feat(harness): make run_python stateful per thread`
   4. `feat(service): stop the kernel when a thread is deleted`
   5. `docs: record F49 kernel decisions`
+- **Penyesuaian saat implementasi:**
+  - Commit 1 dan 2 digabung: TTL, batas aktif, dan eviksi ada di `KernelPool` yang sama
+    (`sandbox/kernels.py`), dan test-nya memakai fake Docker yang sama.
+  - Panggilan Docker Engine API dipindah dari `DockerSandbox` ke kelas `DockerEngine`, supaya
+    `DockerSandbox` (sekali pakai) dan `KernelPool` memakai klien dan `container_spec` yang sama.
+    Isolasi F37 kini didefinisikan di satu tempat.
+  - Kernel dijalankan di container dengan transport `ipc`. Sel dijalankan lewat `docker exec`
+    script `kernel_cell.py` (di image sandbox), yang bicara ke kernel dengan `jupyter_client` dan
+    mengirim `interrupt_request` saat timeout. Runner tidak butuh `jupyter_client` atau port.
+  - `session_id` dibatasi 256 karakter dan di-URL-encode di path `DELETE /sessions/{id}`, karena
+    `thread_id` hanya dibatasi panjang minimum.
+  - Kernel yang semuanya sedang menjalankan sel saat `KERNEL_MAX_ACTIVE` tercapai menghasilkan
+    `SandboxError` ("busy"), bukan antrean. Kernel yang crash atau tidak merespons setelah
+    interrupt dibuang, dan pemanggilan berikutnya mendapat kernel baru dengan pemberitahuan.
+  - Kernel sisa runner sebelumnya dihapus lewat label `agent-service.kernel` saat runner start.
+    TTL dicek saat checkout dan oleh reaper setiap 60 detik.
+  - Image sandbox naik dari 526 MB menjadi 649 MB (IPython dan dependency-nya).
 - **Acceptance criteria:**
-  - [ ] Variabel dari pemanggilan pertama terbaca di pemanggilan kedua pada thread yang sama, dan
-        tidak terbaca dari thread lain.
-  - [ ] Kernel yang idle melewati TTL dihentikan, dan pemanggilan berikutnya memberi tahu model
-        bahwa kernel baru dibuat.
-  - [ ] Isolasi F37 tetap berlaku untuk kernel (e2e: jaringan diblokir, user non-root).
+  - [x] Variabel dari pemanggilan pertama terbaca di pemanggilan kedua pada thread yang sama, dan
+        tidak terbaca dari thread lain (`tests/sandbox/test_kernels.py`, e2e
+        `test_python_kernel_keeps_state_per_thread_with_f37_isolation`).
+  - [x] Kernel yang idle melewati TTL dihentikan, dan pemanggilan berikutnya memberi tahu model
+        bahwa kernel baru dibuat (`test_kernels.py` dengan clock palsu, `NEW_KERNEL_TEXT` di
+        `tests/harness/tools/test_execute.py`).
+  - [x] Isolasi F37 tetap berlaku untuk kernel (e2e: jaringan diblokir, rootfs read-only, UID
+        10001; e2e Compose 23/23, 63 detik). Mutation check 8/8 terbunuh.
 - **Squash title:** `feat(sandbox): keep a python kernel per thread (F49)`
 
 ### F50: Plan & verify

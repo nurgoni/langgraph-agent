@@ -30,7 +30,8 @@ from agent_api.providers.search import search_provider_key, search_registry
 from agent_api.services.artifacts import ArtifactService
 from agent_api.services.auth import Authenticator
 from agent_api.services.projects import ProjectService
-from agent_api.services.threads import ThreadRepository
+from agent_api.services.sandbox_sessions import SandboxSessionCleanup
+from agent_api.services.threads import ThreadDataCleanup, ThreadRepository
 from agent_service.agents.base import BaseAgent
 from agent_service.agents.catalog import (
     BUILTIN_PROJECTS,
@@ -222,7 +223,7 @@ async def _assemble(blueprint: AppBlueprint, resources: _Resources) -> AppContai
     thread_repository = ThreadRepository(
         resources.checkpointer,
         ThreadMetadataRepository(engine),
-        cleanups=[artifact_service, workspace],
+        cleanups=_thread_cleanups(artifact_service, workspace, resources.sandbox),
     )
     project_service = ProjectService(
         ProjectRepository(engine),
@@ -247,6 +248,16 @@ async def _assemble(blueprint: AppBlueprint, resources: _Resources) -> AppContai
         memory_repository=UserMemoryRepository(resources.store),
         trace_repository=RunTraceRepository(engine),
     )
+
+
+def _thread_cleanups(
+    artifact_service: ArtifactService, workspace: PostgresWorkspace, sandbox: Sandbox | None
+) -> list[ThreadDataCleanup]:
+    """Data lain yang ikut dihapus bersama thread: artifact, workspace, dan kernel (F49)."""
+    cleanups: list[ThreadDataCleanup] = [artifact_service, workspace]
+    if sandbox is not None:
+        cleanups.append(SandboxSessionCleanup(sandbox))
+    return cleanups
 
 
 def _default_skill_registry() -> SkillRegistry:

@@ -25,8 +25,13 @@ class FakeSandbox:
         """
         self._respond = respond
         self.requests: list[ExecutionRequest] = []
+        self.ended_sessions: list[str] = []
 
     async def execute(self, request: ExecutionRequest) -> ExecutionResult:
         """Catat permintaan, lalu kembalikan hasil dari `respond`."""
         self.requests.append(request)
         return self._respond(request)
+
+    async def end_session(self, session_id: str) -> None:
+        """Catat sesi yang diakhiri."""
+        self.ended_sessions.append(session_id)

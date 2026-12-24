@@ -19,6 +19,7 @@ from agent_service.agents.tool_calling import ToolCallingAgent
 from agent_service.files.workspace import InMemoryWorkspace
 from agent_service.harness.context import ContextBuilder
 from agent_service.harness.runtime import HarnessContext
+from agent_service.harness.tools.execute import NEW_KERNEL_TEXT
 from agent_service.harness.workspace import WorkspaceToolkit
 from agent_service.llm.fake import FakeModel
 from agent_service.memory.artifacts import ArtifactRecord
@@ -199,3 +200,29 @@ async def test_run_python_with_non_zero_exit_counts_toward_the_retry_limit() -> 
     assert len(sandbox.requests) == 3
     assert "failed 3 times in a row" in str(tool_messages(result)[-1].content)
     assert result["messages"][-1].content == "The script keeps failing."
+
+
+async def test_run_python_uses_the_thread_kernel_and_run_shell_does_not() -> None:
+    sandbox = FakeSandbox(lambda request: ExecutionResult(exit_code=0))
+    context = HarnessContext(InMemoryWorkspace(max_file_bytes=10), NoPublisher(), sandbox)
+    shell = {"name": "run_shell", "args": {"command": "ls"}, "id": "s1"}
+
+    await build_graph([run_call(), shell]).ainvoke(
+        {"messages": [HumanMessage("both")]}, config(), context=context
+    )
+
+    sessions = {request.language: request.session_id for request in sandbox.requests}
+    assert sessions == {"python": "t1", "shell": None}
+
+
+async def test_a_new_kernel_is_announced_to_the_model() -> None:
+    """Acceptance F49: kernel baru (pertama, setelah TTL, atau crash) diberitahukan ke model."""
+    sandbox = FakeSandbox(lambda request: ExecutionResult(exit_code=0, new_kernel=True))
+    context = HarnessContext(InMemoryWorkspace(max_file_bytes=10), NoPublisher(), sandbox)
+
+    result = await build_graph([run_call()]).ainvoke(
+        {"messages": [HumanMessage("run")]}, config(), context=context
+    )
+
+    [message] = tool_messages(result)
+    assert str(message.content) == f"{NEW_KERNEL_TEXT}\nExit code: 0"
