@@ -32,8 +32,17 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
    ipykernel menambah ±120 MB). Env var opsional untuk `sandbox-runner`:
    `KERNEL_IDLE_TTL_SECONDS` (default `900`) dan `KERNEL_MAX_ACTIVE` (`4`). Runner kini stateful,
    jadi jalankan satu replika. Tanpa migrasi.
+7. **Library sandbox.** Bangun ulang image sandbox (`docker compose build sandbox-image`, lalu
+   `docker compose restart sandbox-runner`). Image naik dari ±650 MB menjadi ±1,26 GB karena library baru. Daftar
+   library kini di `server/docker/sandbox/requirements.in`, dikunci di `requirements.txt`.
 
 ### Added
+
+- Library sandbox untuk analisa dan dokumen: pyarrow, scipy, statsmodels, scikit-learn, seaborn,
+  openpyxl, python-pptx, dan python-docx, selain numpy, pandas, dan matplotlib. Daftarnya di
+  `server/docker/sandbox/requirements.in`, dan semua versi (termasuk dependency transitif)
+  dikunci dengan hash di `requirements.txt` (`uv pip compile`). Cara menambah library ada di
+  README § Library sandbox. Docstring `run_python` menyebut paket yang tersedia.
 
 - Kernel Python per thread untuk `run_python` (F49, FR-61): variabel, import, dan DataFrame
   bertahan antar pemanggilan di thread yang sama, dengan isolasi F37. Kernel (ipykernel, transport
@@ -93,6 +102,11 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
 
 ### Fixed
 
+- Parquet hasil `run_sql` (F39) tidak bisa dibaca di sandbox karena image sandbox tidak punya
+  pyarrow.
+- `pip install` di sandbox tanpa internet kini langsung gagal dengan pesan jelas ("Installing
+  packages is not possible"), bukan mencoba koneksi berulang kali. Sebelumnya model bisa terus
+  mencari jalan sampai batas token.
 - Exception selain `ToolException` dari tool kembali menggagalkan run pada agent dengan tool file
   workspace. Sebelumnya `ToolNode` dengan `awrap_tool_call` mengubah semua exception menjadi pesan
   error, sehingga bug di tool tersembunyi.

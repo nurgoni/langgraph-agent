@@ -131,8 +131,8 @@ docker compose down              # hentikan (tambahkan -v untuk menghapus data P
   `web` (nginx) menyajikan build React dan meneruskan `/api/*` ke service, jadi browser tidak butuh
   CORS.
 - **Akun:** `docker compose exec agent-service python -m agent_service.manage create-user demo`.
-- **Sandbox kode (F37, F49):** `sandbox-image` membangun image eksekusi (Python + pandas, numpy,
-  matplotlib, ipykernel) lalu selesai. `sandbox-runner` menjalankan `run_python` di kernel Python
+- **Sandbox kode (F37, F49):** `sandbox-image` membangun image eksekusi (Python + library analisa
+  dan dokumen, lihat [Library sandbox](#library-sandbox)) lalu selesai. `sandbox-runner` menjalankan `run_python` di kernel Python
   per thread (variabel bertahan antar pemanggilan, berhenti setelah idle
   `KERNEL_IDLE_TTL_SECONDS`, maksimal `KERNEL_MAX_ACTIVE` kernel), dan `run_shell` di container
   sekali pakai. Keduanya tanpa jaringan, rootfs read-only, user non-root, 512 MB, 1 CPU, 128
@@ -257,6 +257,27 @@ berjalan di container terisolasi dengan seluruh isi workspace di `/workspace`, d
 kembali ke workspace (misalnya chart, lalu dibagikan dengan `share_file`). Project dengan
 `settings.tool_approval = "always"` (checkbox "Ask before running code" di form) meminta
 persetujuan sebelum setiap eksekusi.
+
+#### Library sandbox
+
+Sandbox tidak punya internet, jadi kode model hanya bisa memakai library yang sudah ada di image:
+numpy, pandas, pyarrow, scipy, statsmodels, scikit-learn, matplotlib, seaborn, openpyxl,
+python-pptx, dan python-docx. `pip install` di sandbox langsung gagal dengan pesan bahwa instal
+tidak mungkin, sedangkan `pip list` tetap jalan. Untuk menambah library:
+
+1. Tambahkan satu baris di [`server/docker/sandbox/requirements.in`](server/docker/sandbox/requirements.in).
+2. Kunci ulang semua versi (termasuk dependency transitif, dengan hash):
+
+   ```bash
+   uv pip compile server/docker/sandbox/requirements.in -o server/docker/sandbox/requirements.txt \
+     --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+     --exclude-newer 2026-10-18T00:00:00Z --generate-hashes
+   ```
+
+3. Sebutkan paketnya di docstring `run_python` (`src/agent_service/harness/tools/execute.py`)
+   supaya model tahu paket itu ada. `uv run pytest server/tests/docker` gagal jika lupa.
+4. Bangun ulang image: `docker compose build sandbox-image`, lalu
+   `docker compose restart sandbox-runner` supaya kernel lama (dari image sebelumnya) dihentikan.
 
 ```python
 with AgentClient(base_url="http://localhost:8080") as client:

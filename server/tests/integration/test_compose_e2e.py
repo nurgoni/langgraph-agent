@@ -458,6 +458,56 @@ def test_python_kernel_keeps_state_per_thread_with_f37_isolation(stack: ComposeS
     assert result["restarted"] == [True, 1, True]
 
 
+LIBRARIES_SCRIPT = """
+import asyncio, json, os, time
+from agent_service.sandbox.model import ExecutionRequest
+from agent_service.sandbox.remote import RemoteSandbox
+
+IMPORTS = '''
+import docx, matplotlib, numpy, openpyxl, pandas as pd, pptx, pyarrow, scipy, seaborn
+import sklearn, statsmodels
+pd.DataFrame({"x": [1, 2]}).to_parquet("t.parquet")
+print(pd.read_parquet("t.parquet")["x"].sum())
+'''
+PIP = (
+    "pip install requests; echo pip=$?; "
+    "python -m pip install requests >/dev/null 2>&1; echo module=$?; "
+    "pip list | grep -c -i seaborn"
+)
+
+async def main():
+    async with RemoteSandbox("http://localhost:8080", os.environ["SANDBOX_TOKEN"]) as sandbox:
+        imports = await sandbox.execute(
+            ExecutionRequest(language="python", code=IMPORTS, session_id="e2e-libs")
+        )
+        await sandbox.end_session("e2e-libs")
+        started = time.monotonic()
+        pip = await sandbox.execute(ExecutionRequest(language="shell", code=PIP))
+        pip_seconds = time.monotonic() - started
+    print(json.dumps({
+        "imports": [imports.exit_code, imports.stdout.strip(), imports.stderr[-300:]],
+        "pip": pip.stdout.split(),
+        "pip_message": "no internet access" in pip.stderr,
+        "pip_fast": pip_seconds < 15,
+    }))
+
+asyncio.run(main())
+"""
+
+
+def test_sandbox_has_the_analysis_libraries_and_refuses_pip(stack: ComposeStack) -> None:
+    """Image sandbox: library dari lock terpasang, Parquet terbaca, dan pip gagal cepat."""
+    output = stack.compose(
+        "exec", "-T", "sandbox-runner", "python", "-c", LIBRARIES_SCRIPT, timeout=300
+    )
+
+    result = json.loads(output.strip().splitlines()[-1])
+    assert result["imports"][:2] == [0, "3"], result["imports"]
+    assert result["pip"] == ["pip=1", "module=1", "1"]
+    assert result["pip_message"] is True
+    assert result["pip_fast"] is True
+
+
 def test_service_container_has_no_docker_access(stack: ComposeStack) -> None:
     """Hanya sandbox-runner yang memegang docker.sock (keputusan user F37)."""
     script = "import os; print(os.path.exists('/var/run/docker.sock'))"
