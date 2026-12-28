@@ -8,15 +8,20 @@
 ARG PYTHON_VERSION=3.12
 FROM python:${PYTHON_VERSION}-slim
 
-# Versi dipin supaya hasil analisa bisa diulang; dirilis sebelum batas `exclude-newer` uv.
-# ipykernel + jupyter_client: kernel per thread, didengarkan lewat Unix socket (transport ipc).
-RUN pip install --no-cache-dir \
-        numpy==2.3.4 \
-        pandas==2.3.3 \
-        matplotlib==3.10.7 \
-        ipykernel==7.4.0 \
-        jupyter_client==8.10.0 \
-        pyzmq==27.2.0
+# Daftar library ada di sandbox/requirements.in, dan semua versi (termasuk dependency transitif)
+# dikunci dengan hash di requirements.txt, supaya hasil analisa bisa diulang. Cara menambah
+# library: README § Library sandbox.
+# Cache mount: wheel yang sudah terunduh dipakai lagi saat build diulang setelah jaringan putus
+# (cache tidak ikut ke image). Retry dan timeout untuk koneksi PyPI yang lambat.
+COPY sandbox/requirements.txt /opt/sandbox/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --retries 10 --timeout 120 --require-hashes -r /opt/sandbox/requirements.txt
+
+# Sandbox tanpa internet: `pip install` diganti pesan yang langsung gagal (sandbox/pip.sh).
+# Disalin ke /opt dulu: di image dasar `pip` adalah symlink ke `pip3`, jadi COPY langsung ke
+# `pip` akan menimpa `pip3` lewat symlink itu.
+COPY --chmod=755 sandbox/pip.sh /opt/sandbox/pip.sh
+RUN for name in pip pip3 pip3.12; do ln -sf /opt/sandbox/pip.sh "/usr/local/bin/$name"; done
 
 # Client sel yang dijalankan runner lewat `docker exec` (agent_service.sandbox.kernels).
 COPY sandbox/kernel_cell.py /opt/sandbox/kernel_cell.py
@@ -35,5 +40,7 @@ ENV HOME=/tmp \
     JUPYTER_RUNTIME_DIR=/tmp/jupyter \
     MPLBACKEND=Agg \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_INDEX=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 CMD ["python", "--version"]

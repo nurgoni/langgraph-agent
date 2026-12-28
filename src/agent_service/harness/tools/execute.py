@@ -120,8 +120,13 @@ def create_execution_tools(timeout_seconds: int) -> list[BaseTool]:
         are gone: load them again from workspace files.
 
         The working directory contains every file in the conversation workspace, and files you
-        write there are saved back to the workspace. pandas, numpy, and matplotlib are installed;
-        save charts with matplotlib to a file such as "chart.png", then share it with share_file.
+        write there are saved back to the workspace. Save charts to a file such as "chart.png",
+        then share it with share_file.
+
+        Installed packages: numpy, pandas, pyarrow (read the Parquet files from run_sql with
+        pandas.read_parquet), scipy, statsmodels, scikit-learn, matplotlib, seaborn, openpyxl
+        (Excel), python-pptx (PowerPoint), and python-docx (Word). Installing other packages is
+        not possible, so use these or the standard library instead.
 
         Args:
             code: Python code to run in the kernel. Print or end with the results you need.
@@ -134,7 +139,8 @@ def create_execution_tools(timeout_seconds: int) -> list[BaseTool]:
 
         Each call starts clean and does not share variables with run_python. The working
         directory contains every file in the conversation workspace, and files written there are
-        saved back to the workspace.
+        saved back to the workspace. It has the same Python packages as run_python, and
+        installing packages (pip install) is not possible.
 
         Args:
             command: Shell command or short script, run with sh.

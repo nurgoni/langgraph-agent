@@ -1,0 +1,32 @@
+# Library image sandbox (F37, F49). Satu baris per paket; versi lengkap, termasuk dependency
+# transitif, dikunci di requirements.txt. Setelah mengubah file ini, jalankan dari root repo:
+#
+#   uv pip compile server/docker/sandbox/requirements.in -o server/docker/sandbox/requirements.txt \
+#     --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --exclude-newer 2026-10-18T00:00:00Z --generate-hashes
+#
+# lalu `docker compose build sandbox-image`. Setiap paket di sini juga harus disebut di docstring
+# `run_python` (agent_service/harness/tools/execute.py) supaya model tahu paket itu ada. Test
+# server/tests/docker/test_sandbox_requirements.py menjaga keduanya.
+
+# Analisa data. pyarrow dibutuhkan untuk membaca Parquet hasil run_sql (F39).
+numpy==2.3.4
+pandas==2.3.3
+pyarrow
+scipy
+statsmodels
+scikit-learn
+
+# Chart.
+matplotlib==3.10.7
+seaborn
+
+# Dokumen: Excel, PowerPoint, Word.
+openpyxl
+python-pptx
+python-docx
+
+# Kernel per thread (F49), didengarkan lewat Unix socket (transport ipc).
+ipykernel==7.4.0
+jupyter_client==8.10.0
+pyzmq==27.2.0
