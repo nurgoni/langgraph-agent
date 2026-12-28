@@ -780,9 +780,18 @@ agent-service                                   sandbox-runner (satu-satunya den
 - **Persetujuan.** `ProjectSettings.tool_approval` diteruskan ke `configurable`. Dengan `always`,
   tool memanggil `interrupt()` berisi kodenya sebelum eksekusi; jawaban yang bukan persetujuan
   dikembalikan ke model. Default `never`, supaya job terjadwal (F41) tetap jalan tanpa user.
-- **Image.** `server/docker/sandbox.Dockerfile` (Python 3.12 + numpy, pandas, matplotlib,
-  ipykernel, jupyter_client dipin, `MPLBACKEND=Agg`, HOME dan cache di `/tmp`). Library analisa
-  tidak ada di image service.
+- **Image.** `server/docker/sandbox.Dockerfile` (Python 3.12, `MPLBACKEND=Agg`, HOME dan cache
+  di `/tmp`). Library dipasang dari `server/docker/sandbox/requirements.txt`, lock hasil
+  `uv pip compile` dari `requirements.in` dengan hash dan batas `exclude-newer` yang sama dengan
+  uv: analisa (numpy, pandas, pyarrow untuk Parquet `run_sql`, scipy, statsmodels, scikit-learn),
+  chart (matplotlib, seaborn), dokumen (openpyxl, python-pptx, python-docx), dan kernel F49.
+  Library analisa tidak ada di image service.
+- **Tanpa instal paket.** Sandbox tanpa jaringan, jadi `pip install` diganti script
+  (`sandbox/pip.sh`) yang langsung gagal dengan pesan jelas, dan `PIP_NO_INDEX=1` membuat
+  `python -m pip install` gagal cepat. Docstring `run_python` menyebut paket yang tersedia.
+  Tanpa ini model mencoba instal berulang kali lalu berpikir sampai batas token. Cara menambah
+  library ada di README § Library sandbox, dan `server/tests/docker/test_sandbox_requirements.py`
+  menjaga `.in`, lock, dan docstring tetap sinkron.
 
 ### Kernel per thread (F49)
 
@@ -1114,7 +1123,7 @@ Image:
 | `server/docker/Dockerfile` | `service` | `python -m agent_api.run_service`, juga dipakai service `migrate`. Package `agent-service-api` beserta library (`service`, `analytics`) |
 | `server/docker/Dockerfile` | `sandbox-runner` | Runner sandbox (F37, `python -m agent_api.sandbox_runner.run`), satu-satunya yang me-mount `docker.sock` |
 | `server/docker/Dockerfile` | `ui` | Dev console Streamlit. Library dengan extra `ui` saja, tanpa package server |
-| `server/docker/sandbox.Dockerfile` | – | Image eksekusi kode: Python + numpy, pandas, matplotlib |
+| `server/docker/sandbox.Dockerfile` | – | Image eksekusi kode: Python + library dari `server/docker/sandbox/requirements.txt` |
 | `frontend/Dockerfile` | `web` | Build React, disajikan nginx unprivileged + proxy `/api` |
 
 Image Python dibangun dengan **context root repo**, karena butuh library (`src/`) dan server

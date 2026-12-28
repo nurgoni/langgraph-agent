@@ -18,8 +18,8 @@ berulang ada di dev-time skill `.claude/skills/` (daftar di AGENTS.md § Dev-tim
   back-merge ke `develop` diselesaikan agent 2026-11-19 (`efe7364`, menunggu user push `develop`
   dan menghapus `release/v0.7.0` remote).
 - **Berikutnya:** M8 Analytics Core: F47 → F39 → F48 → F51 → F52 → F49 → **F50** → F40. Sampai
-  F52 sudah di-merge. **F49 selesai** (kode dari agent, menunggu commit user di
-  `feature/F49-thread-kernel`). Berikutnya **F50** (plan & verify).
+  F49 sudah di-commit user. Sebelum F50: perbaikan library sandbox (`fix/sandbox-libraries`,
+  menunggu commit user) dari review produk 2026-12-23. Berikutnya **F50** (plan & verify).
 - **Repo:** remote `origin` = `https://github.com/nurgoni/langgraph-boilerplate-agent.git`.
   User yang melakukan push. CLI `gh` tidak terpasang, jadi PR dibuka lewat web.
 - **Arsip:** Decision Log M0–M4 ada di
@@ -27,7 +27,7 @@ berulang ada di dev-time skill `.claude/skills/` (daftar di AGENTS.md § Dev-tim
   [archive/decision-log-m4-m5.md](archive/decision-log-m4-m5.md), dev-time skill + F32–F34 di
   [archive/decision-log-m6.md](archive/decision-log-m6.md), dan F35–F38 beserta entri pasca rilis
   v0.7.0 di [archive/decision-log-m7.md](archive/decision-log-m7.md).
-- **Terakhir diperbarui:** 2026-12-23 (F49 selesai)
+- **Terakhir diperbarui:** 2026-12-24 (library sandbox)
 
 ## Aturan Kerja
 
@@ -123,6 +123,42 @@ Ringkasan pelajaran dari M0–M6 yang masih berlaku (detail di arsip dan entri f
   `\n\n` (dikecualikan), dan `check-yaml` butuh `--allow-multiple-documents` untuk lockfile pnpm.
 
 ## Decision Log
+
+### 2026-12-24: Library sandbox dari review produk
+
+- **Temuan review user (2026-12-23, chat biasa, model `muse-glimmer-1.5:30b` dan `qwen3.5:9b`):**
+  sandbox hanya punya numpy, pandas, dan matplotlib; `pip install` gagal karena tanpa internet,
+  lalu model berpikir sampai `LLM_MAX_TOKENS` (8192, termasuk reasoning) tanpa jawaban. Internal
+  server error saat membuat chart ternyata `OpenAITimeoutError` (timeout model 60 detik di
+  `llm/factory.py`). Web search dan database tidak ada di chat biasa karena agent default
+  `chatbot` tanpa tool domain dan tool data hanya di project (sesuai desain F39). Timeout, max
+  token, dan agent default belum dikerjakan; user memprioritaskan library sandbox.
+- **Temuan saat memeriksa:** image sandbox tidak punya pyarrow, jadi Parquet hasil `run_sql` (F39)
+  tidak bisa dibaca `run_python`. Alur F40 akan gagal di langkah pertama.
+- **Keputusan user:** daftar library di `server/docker/sandbox/requirements.in`, lock penuh dengan
+  hash lewat `uv pip compile` (batas `exclude-newer` sama dengan uv). Default: library analisa
+  (pyarrow, scipy, statsmodels, scikit-learn), chart (seaborn), dan dokumen (openpyxl,
+  python-pptx, python-docx). `pip install` gagal cepat dengan pesan jelas.
+- **Keputusan desain:** `pip`/`pip3`/`pip3.12` diganti `sandbox/pip.sh` (menolak `install`,
+  `download`, `wheel`; perintah lain diteruskan), dan `PIP_NO_INDEX=1` untuk `python -m pip`.
+  Daftar paket ditulis di docstring `run_python`; `server/tests/docker/test_sandbox_requirements.py`
+  menjaga `.in`, lock, docstring, dan Dockerfile tetap sinkron. Akses jaringan untuk sandbox
+  (proxy PyPI) tidak diambil, karena mengubah ADR 0007.
+- **Hasil ukur:** lock 59 paket. 1398 pytest (dari 1391). Mutation check 5/5 terbunuh. Image sandbox 649 MB →
+  1,26 GB. E2E Compose 24/24 (71 dtk). Build pertama ±15 menit karena PyPI lambat.
+- **Pelajaran:**
+  - Model bisa membuat sinyal gagal tampak sukses: `pip install ... | tail -5` memberi exit code 0.
+    Pesan error yang jelas lebih andal daripada exit code.
+  - PyPI dari mesin ini putus-sambung (`Read timed out`, index tidak terjangkau sehingga pip
+    melaporkan "from versions: none"). `pip install` di Dockerfile memakai cache mount BuildKit
+    plus `--retries`/`--timeout`, supaya build ulang melanjutkan unduhan.
+  - Di `python:3.12-slim`, `/usr/local/bin/pip` adalah symlink ke `pip3`: `COPY` ke `pip`
+    menimpa `pip3` lewat symlink. Salin ke path lain, lalu buat symlink untuk setiap nama.
+  - `python -m pip install` mencetak "Defaulting to user installation" ke stdout. Test e2e yang
+    mem-parse stdout shell harus membuang output perintah yang tidak diuji.
+  - Data run asli ada di `run_traces` (durasi, token, error per span) dan checkpoint thread. Untuk
+    membacanya dari container, salin script ke `/tmp`, jalankan dengan `MSYS_NO_PATHCONV=1`, lalu
+    hapus sebagai root (`exec -u 0`).
 
 ### 2026-12-23: Kernel per thread dari F49
 
@@ -371,8 +407,9 @@ Sinkron dengan [PRD.md §11](../PRD.md#11-open-questions). Dijawab di Langkah 1 
 
 ## TODO Berikutnya
 
-- [ ] User: isi `FIRECRAWL_API_KEY` di `.env`, lalu minta agent menjalankan smoke test Firecrawl
-      asli.
+- [ ] Dari review produk 2026-12-23 (belum dikerjakan): `LLM_TIMEOUT_SECONDS` sebagai env var
+      dan pesan error khusus saat model timeout, panduan `LLM_MAX_TOKENS` untuk model reasoning,
+      dan agent default chat biasa (usulan: `research-assistant`, supaya ada `web_search`).
 - [ ] User: pasang ruleset GitHub (CONTRIBUTING.md § Setup Awal Repo): `main` hanya "Merge",
       `develop` hanya "Squash", default commit squash = judul PR, blokir force-push. Mencegah
       ulang insiden squash rilis v0.7.0 dan judul squash yang salah (#40, #45).

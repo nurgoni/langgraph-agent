@@ -51,6 +51,8 @@ uv run python -m agent_api.export_contracts              # ekspor ulang contract
 uv run python -m agent_service.run_evals evals/skills.yaml   # eval agent lewat API (FR-41)
 uv run python -m agent_api.run_service       # jalankan API di :8080
 docker compose up -d --build sandbox-runner   # sandbox kode (F37); runner hanya jalan di container
+docker compose build sandbox-image           # setelah mengubah server/docker/sandbox/requirements.in
+                                             #   dan compile ulang lock (README § Library sandbox)
 uv run streamlit run src/agent_service/ui/app.py  # jalankan dev console Streamlit di :8501
 cd frontend                                # perintah frontend dijalankan dari sini (corepack
 corepack pnpm install                      #   membaca versi pnpm dari package.json di folder kerja)
